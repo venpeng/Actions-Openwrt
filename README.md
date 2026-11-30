@@ -4,11 +4,8 @@
 
 - 源码：`https://github.com/fxfall/ZWRT`，分支 `master`
 - 机型：`zte_f7005mv3`（XG-PON ONU，NAND + UBI）
-- 代理：**homeproxy + sing-box**（ZWRT 默认，不再是 helloworld/ssr-plus）
-- 额外插件：见 `config/extra-packages.config`，由 `自编译插件配置.txt` 整理而来
-
-> CI 只 clone 上游 `fxfall/ZWRT`；feeds 用源码树自带的 `feeds.conf.default`
-> （packages 钉在 immortalwrt/packages 某提交、luci 指向 `fxfall/luci`），不引用任何个人 fork。
+- 代理：**homeproxy + sing-box**
+- 额外插件：见 `config/extra-packages.config`
 
 ## 怎么用
 
@@ -24,7 +21,7 @@
 产物：Artifact `ZWRT_zte_f7005mv3_<日期>`（含 `config-zwrt-zte_f7005mv3-<日期>.config`
 和 `build-info.txt`），同时发布到 Release（tag `zwrt-zte_f7005mv3-<日期>-<run>`）。
 
-## 缓存设计（移植自 Actions-Ponwrt）
+## 缓存设计
 
 重复编译快不快，取决于「工具链能不能复用」。这里的做法是：
 
