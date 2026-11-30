@@ -1,0 +1,482 @@
+name: Build ZWRT (ZTE F7005MV3)
+
+# =============================================================
+# ZWRT / 中兴 F7005MV3（zte / zx279133，内核 7.3）
+#
+# 缓存设计移植自 Actions-Ponwrt（scripts/ci/cache.sh）：
+#   1. key = <源站>-<分支>-<SoC>-<上游提交号>，restore-keys 用前缀回退，
+#      提交号变了也能命中上一代（缓存"永远命中"）
+#   2. 缓存 staging_dir/host* + tool* + .ccache；dl 单独一条（按周号复用）
+#   3. 恢复后跑 cache.sh prepare：还原 build_dir 的 host 戳、刷新 stamp、
+#      写 tmp/.build —— 否则 go 每轮完整自举（+20~40 分钟）
+#   4. actions/cache 7 天不访问会被回收，所以同一份内容另存 Release
+#      （cache-backup），配套 cache-keepalive 定时保活、cache-clean 清理旧代
+# =============================================================
+
+on:
+  repository_dispatch:
+  workflow_dispatch:
+    inputs:
+      extra_plugins:
+        description: '编译额外插件（清单：config/extra-packages.config）'
+        required: true
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+      cache:
+        description: '构建缓存（disable = 冷编译排障）'
+        required: true
+        default: 'enable'
+        type: choice
+        options:
+          - 'enable'
+          - 'disable'
+      ccache:
+        description: 'ccache（首次会慢一点，之后 target 侧重编更快）'
+        required: true
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+      upload_release:
+        description: '固件发布到 Release（false 只上传 Artifact）'
+        required: true
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+
+env:
+  SOURCE: zwrt
+  REPO_URL: https://github.com/fxfall/ZWRT
+  REPO_BRANCH: master
+  SOC: zx279133
+  BOARD: zte
+  SUBTARGET: zx279133
+  DEVICE: zte_f7005mv3
+  DEVICE_NAME: zte_f7005mv3
+  # ⚠ BUILD_ROOT 必须是 workflow 级静态值：写进 GITHUB_ENV 后，
+  #   cache 的 path 里 ${{ env.BUILD_ROOT }} 会解析成空串，缓存全部 miss。
+  BUILD_ROOT: /workdir
+  CACHE_ROOT: /workdir/openwrt
+  CACHE_RELEASE: cache-backup
+  CONFIG_BASE: config/base/zte.config
+  EXTRA_PLUGINS: ${{ inputs.extra_plugins || 'true' }}
+  USE_CACHE: ${{ inputs.cache || 'enable' }}
+  USE_CCACHE: ${{ inputs.ccache || 'false' }}
+  UPLOAD_RELEASE: ${{ inputs.upload_release || 'true' }}
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    permissions:
+      contents: write
+      actions: write
+
+    outputs:
+      cache_prefix: ${{ steps.cache-key.outputs.prefix }}
+      cache_key: ${{ steps.cache-key.outputs.key }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      # ---------------------------------------------------------------
+      # 磁盘与编译依赖
+      # ---------------------------------------------------------------
+      - name: Free disk space & install build deps
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/lib/jvm \
+            /usr/local/share/powershell /usr/share/swift 2>/dev/null || true
+          sudo docker image prune --all --force 2>/dev/null || true
+
+          # 8G Swap：aarch64 工具链 / 内核 7.3 编译吃内存
+          sudo swapoff -a 2>/dev/null || true
+          sudo rm -f /swapfile
+          sudo fallocate -l 8G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile && sudo swapon /swapfile
+
+          sudo -E apt-get -yqq update
+          sudo -E apt-get -yqq install build-essential clang llvm dwarves \
+            libssl-dev libelf-dev bc flex bison python3 python3-distutils \
+            xz-utils tar unzip zip zstd dos2unix ccache gettext \
+            rsync file wget curl git subversion 2>/dev/null || true
+
+          sudo -E apt-get -yqq autoremove --purge || true
+          sudo -E apt-get -yqq clean || true
+          sudo -E timedatectl set-timezone "$TZ"
+
+          sudo mkdir -p "$BUILD_ROOT"
+          sudo chown "$USER":"$USER" "$BUILD_ROOT"
+          df -hT; free -h
+
+      # ---------------------------------------------------------------
+      # 源码
+      # ---------------------------------------------------------------
+      - name: Clone source code
+        run: |
+          cd "$BUILD_ROOT"
+          git clone "$REPO_URL" -b "$REPO_BRANCH" --single-branch --depth=1 openwrt
+          ln -sfn "$BUILD_ROOT/openwrt" "$GITHUB_WORKSPACE/openwrt"
+          cd openwrt
+          echo "commit: $(git rev-parse --short HEAD)"
+          # 先建空目录：actions/cache 遇到不存在的 path 会跳过该条目
+          mkdir -p .ccache
+
+      - name: Compute cache key
+        id: cache-key
+        run: |
+          S="$GITHUB_WORKSPACE/scripts/ci/cache.sh"
+          [ -f "$S" ] || { echo "::error::缺 $S"; exit 1; }
+          chmod +x "$S"
+          bash "$S" key "$CACHE_ROOT"
+          slug=$(printf '%s' "${SOURCE:-unknown}" | tr -c 'A-Za-z0-9._-' '-')
+          echo "slug=${slug}" >> "$GITHUB_OUTPUT"
+          echo "week=$(date -u +%Y%V)" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git -C "$CACHE_ROOT" rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # ---------------------------------------------------------------
+      # 缓存恢复（三件套：staging_dir/host* + tool* + .ccache）
+      # ---------------------------------------------------------------
+      - name: Restore build cache
+        id: cache-restore
+        if: env.USE_CACHE == 'enable'
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          key: ${{ steps.cache-key.outputs.key }}
+          restore-keys: ${{ steps.cache-key.outputs.prefix }}-
+          path: |
+            /workdir/openwrt/.ccache
+            /workdir/openwrt/staging_dir/host*
+            /workdir/openwrt/staging_dir/tool*
+
+      # actions/cache 7 天不访问即回收，Release 备份是长期兜底
+      - name: Restore cache from Release backup
+        id: release-restore
+        if: >-
+          env.USE_CACHE == 'enable'
+          && steps.cache-restore.outputs.cache-matched-key == ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd "$CACHE_ROOT"
+          PREFIX="${{ steps.cache-key.outputs.prefix }}"
+          if ! gh release view "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $CACHE_RELEASE 还不存在（首次运行），走真编译"
+            exit 0
+          fi
+          ASSET=$(gh release view "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" \
+            --json assets -q ".assets[].name" 2>/dev/null \
+            | grep "^${PREFIX}-" | sort -r | head -1 || true)
+          if [ -z "$ASSET" ]; then
+            echo "Release 里没有 ${PREFIX}- 的备份"
+            exit 0
+          fi
+          echo "从 Release 恢复: $ASSET"
+          gh release download "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" -p "$ASSET" -D .
+          if bash "$GITHUB_WORKSPACE/scripts/ci/cache.sh" unpack "$CACHE_ROOT" "./$ASSET"; then
+            echo "restored_key=${ASSET%.tzst}" >> "$GITHUB_OUTPUT"
+          fi
+          rm -f "$ASSET"
+
+      - name: Prepare restored build cache
+        if: >-
+          env.USE_CACHE == 'enable'
+          && (steps.cache-restore.outputs.cache-matched-key != ''
+              || steps.release-restore.outputs.restored_key != '')
+        env:
+          CACHE_EXACT: ${{ (steps.cache-restore.outputs.cache-hit == 'true' || (steps.release-restore.outputs.restored_key != '' && steps.release-restore.outputs.restored_key == steps.cache-key.outputs.key)) && 'true' || 'false' }}
+        run: |
+          echo "恢复来源: ${{ steps.cache-restore.outputs.cache-matched-key || format('Release:{0}', steps.release-restore.outputs.restored_key) }}"
+          echo "actions/cache 精确命中: ${{ steps.cache-restore.outputs.cache-hit }}"
+          bash "$GITHUB_WORKSPACE/scripts/ci/cache.sh" prepare "$CACHE_ROOT"
+
+      # dl 下载缓存（2~5 GB）：按分支 + 周号复用，构建失败也能留下
+      - name: Restore dl cache
+        if: env.USE_CACHE == 'enable'
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: /workdir/openwrt/dl
+          key: ${{ steps.cache-key.outputs.slug }}-dl-${{ env.REPO_BRANCH }}-${{ steps.cache-key.outputs.week }}
+          restore-keys: |
+            ${{ steps.cache-key.outputs.slug }}-dl-${{ env.REPO_BRANCH }}-
+
+      # ---------------------------------------------------------------
+      # feeds
+      # ---------------------------------------------------------------
+      - name: Update & install feeds
+        run: |
+          cd "$CACHE_ROOT"
+          # ZWRT 的 feeds.conf.default 已经把 packages / luci 等钉在提交上，
+          # 直接用上游的，不额外覆盖。
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          echo "--- 关键包是否到位 ---"
+          for p in luci-app-homeproxy sing-box luci-app-wechatpush luci-app-zte-iptv; do
+            d=$(find package/feeds -maxdepth 2 -name "$p" 2>/dev/null | head -1)
+            echo "  $p: ${d:-缺失（源码树内置的包不走 feeds）}"
+          done
+
+      # ---------------------------------------------------------------
+      # 配置
+      # ---------------------------------------------------------------
+      - name: Generate .config
+        run: |
+          cd "$CACHE_ROOT"
+          bash "$GITHUB_WORKSPACE/scripts/ci/gen-config.sh" \
+            "$CACHE_ROOT" \
+            "$GITHUB_WORKSPACE/${CONFIG_BASE}" \
+            "$EXTRA_PLUGINS"
+
+      - name: Defconfig & verify
+        run: |
+          cd "$CACHE_ROOT"
+          # ccache 是 opt-in：只有选 true 才打开
+          if [ "$USE_CCACHE" = "true" ]; then
+            echo "CONFIG_CCACHE=y" >> .config
+            echo "ccache: on（上限 2G）"
+          else
+            sed -i '/^CONFIG_CCACHE=/d' .config
+            echo "ccache: off"
+          fi
+          make defconfig
+          bash "$GITHUB_WORKSPACE/scripts/ci/verify-config.sh" "$CACHE_ROOT" "$EXTRA_PLUGINS"
+          echo "----------------------------------------"
+          echo "配置摘要:"
+          grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET)=' .config | sed 's/^/  /'
+          grep -cE '^CONFIG_PACKAGE_.*=y' .config | sed 's/^/  包(-y): /'
+
+      - name: Prepare ccache dir
+        if: env.USE_CCACHE == 'true'
+        run: |
+          cd "$CACHE_ROOT"
+          mkdir -p .ccache
+          export CCACHE_DIR="$CACHE_ROOT/.ccache"
+          # ccache 的 host 工具要等 tools 编完才有，这里只设定上限
+          echo "CCACHE_DIR=$CCACHE_DIR" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
+
+      # ---------------------------------------------------------------
+      # 编译
+      # ---------------------------------------------------------------
+      - name: Build tools & toolchain
+        id: toolchain
+        run: |
+          cd "$CACHE_ROOT"
+          set -o pipefail
+          # 只编 host 侧：编完立刻存一份 early 缓存，之后即使 target 编挂，
+          # 下一轮也不用再自举工具链（这是最贵的 40~70 分钟）。
+          make -j"$(nproc)" tools/install toolchain/install 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Freeze host stamps
+        if: env.USE_CACHE == 'enable' && steps.toolchain.outcome == 'success'
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/cache.sh" freeze "$CACHE_ROOT"
+
+      - name: Save toolchain cache (early)
+        if: >-
+          env.USE_CACHE == 'enable'
+          && steps.toolchain.outcome == 'success'
+          && steps.cache-restore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          key: ${{ steps.cache-key.outputs.key }}-early
+          path: |
+            /workdir/openwrt/.ccache
+            /workdir/openwrt/staging_dir/host*
+            /workdir/openwrt/staging_dir/tool*
+
+      - name: Compile firmware
+        id: compile
+        run: |
+          cd "$CACHE_ROOT"
+          set -o pipefail
+          make -j"$(nproc)" 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      # ---------------------------------------------------------------
+      # 缓存回写
+      # ---------------------------------------------------------------
+      - name: Save dl cache
+        # 失败也要存：这一趟已经下好的包没必要让下一轮重下
+        if: env.USE_CACHE == 'enable' && !cancelled()
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: /workdir/openwrt/dl
+          key: ${{ steps.cache-key.outputs.slug }}-dl-${{ env.REPO_BRANCH }}-${{ steps.cache-key.outputs.week }}
+
+      - name: Freeze host stamps (final)
+        if: env.USE_CACHE == 'enable' && steps.compile.outcome == 'success'
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/cache.sh" freeze "$CACHE_ROOT"
+
+      - name: Cache status
+        if: always()
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/cache.sh" status "$CACHE_ROOT" || true
+
+      - name: Save build cache
+        if: >-
+          env.USE_CACHE == 'enable'
+          && success()
+          && steps.cache-restore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          key: ${{ steps.cache-key.outputs.key }}
+          path: |
+            /workdir/openwrt/.ccache
+            /workdir/openwrt/staging_dir/host*
+            /workdir/openwrt/staging_dir/tool*
+
+      - name: Save cache to Release backup
+        if: >-
+          env.USE_CACHE == 'enable'
+          && success()
+          && steps.cache-restore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd "$CACHE_ROOT"
+          KEY="${{ steps.cache-key.outputs.key }}"
+          PREFIX="${{ steps.cache-key.outputs.prefix }}"
+          TARBALL="${KEY}.tzst"
+
+          if ! bash "$GITHUB_WORKSPACE/scripts/ci/cache.sh" pack "$CACHE_ROOT" "$CACHE_ROOT/$TARBALL"; then
+            echo "::warning::打包失败，跳过 Release 备份"
+            exit 0
+          fi
+          SZ=$(stat -c%s "$TARBALL")
+          if [ "$SZ" -gt 2000000000 ]; then
+            echo "::warning::${SZ} 字节超过 Release 单文件 2 GiB 上限，跳过备份；actions/cache 那条通道仍然有效"
+            rm -f "$TARBALL"; exit 0
+          fi
+
+          if ! gh release view "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" \
+              --title "Build Cache Backup" \
+              --notes "ZWRT F7005MV3 构建缓存（staging_dir/host* + tool* + .ccache）的长期备份，由 build-zwrt / cache-keepalive 自动维护，请勿手动删除。" \
+              --latest=false || true
+          fi
+
+          echo "上传 $TARBALL ($(( SZ / 1048576 )) MB)"
+          gh release upload "$CACHE_RELEASE" "$TARBALL" --repo "$GITHUB_REPOSITORY" --clobber
+
+          # 同前缀的其它代已经没用了（前缀回退只会取最新那份）
+          gh release view "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" \
+            --json assets -q '.assets[] | "\(.createdAt) \(.name)"' 2>/dev/null \
+            | grep " ${PREFIX}-" | awk '{print $2}' | grep -vx "$TARBALL" \
+            | while read -r old; do
+                echo "删除旧备份: $old"
+                gh release delete-asset "$CACHE_RELEASE" "$old" --repo "$GITHUB_REPOSITORY" -y 2>/dev/null || true
+              done
+          rm -f "$TARBALL"
+
+      # ---------------------------------------------------------------
+      # 产物
+      # ---------------------------------------------------------------
+      - name: Collect firmware
+        id: collect
+        if: steps.compile.outcome == 'success'
+        run: |
+          cd "$CACHE_ROOT"
+          OUT="$GITHUB_WORKSPACE/firmware"
+          rm -rf "$OUT"; mkdir -p "$OUT"
+
+          SRC="bin/targets/${BOARD}/${SUBTARGET}"
+          [ -d "$SRC" ] || { echo "::error::找不到产物目录 $SRC"; exit 1; }
+          find "$SRC" -maxdepth 1 -type f \( -name '*.bin' -o -name '*.itb' -o -name '*.ubi' \
+            -o -name '*.tar' -o -name '*.manifest' -o -name 'profiles.json' -o -name 'config.buildinfo' \) \
+            -exec cp -f {} "$OUT"/ \;
+          rm -rf "$SRC/packages"
+
+          FILE_DATE=$(TZ=Asia/Shanghai date +%Y%m%d)
+          CFG_NAME="config-${SOURCE}-${DEVICE}-${FILE_DATE}.config"
+          cp -f .config "$OUT/$CFG_NAME"
+
+          {
+            echo "源码      : ${SOURCE} (${REPO_URL})"
+            echo "分支      : ${REPO_BRANCH}"
+            echo "提交      : $(git -C "$CACHE_ROOT" rev-parse HEAD)"
+            echo "机型      : ${DEVICE}（${BOARD}/${SUBTARGET}）"
+            echo "内核      : $(grep -m1 '^CONFIG_LINUX_' .config | sed 's/^CONFIG_LINUX_//; s/=y$//; s/_/./g')"
+            echo "额外插件  : ${EXTRA_PLUGINS}"
+            echo "缓存      : ${USE_CACHE}  精确命中: ${{ steps.cache-restore.outputs.cache-hit }}"
+            echo "ccache    : ${USE_CCACHE}"
+            echo "构建时间  : $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')"
+            echo "配置文件  : ${CFG_NAME}（= 本次实际使用的 .config）"
+          } > "$OUT/build-info.txt"
+
+          echo "FILE_DATE=$FILE_DATE" >> "$GITHUB_ENV"
+          echo "CFG_NAME=$CFG_NAME" >> "$GITHUB_ENV"
+          echo "date=$FILE_DATE" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT" | sed 's/^/  /'
+
+      - name: Upload artifact
+        if: steps.compile.outcome == 'success'
+        uses: actions/upload-artifact@v5
+        with:
+          name: ZWRT_${{ env.DEVICE_NAME }}_${{ steps.collect.outputs.date }}
+          path: ${{ github.workspace }}/firmware
+          if-no-files-found: error
+
+      - name: Publish release
+        if: steps.compile.outcome == 'success' && env.UPLOAD_RELEASE == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: zwrt-${{ env.DEVICE_NAME }}-${{ steps.collect.outputs.date }}-${{ github.run_number }}
+          name: ZWRT ${{ env.DEVICE_NAME }} ${{ steps.collect.outputs.date }}
+          body: |
+            ZWRT / ZTE F7005MV3（${{ env.BOARD }}/${{ env.SUBTARGET }}，内核 7.3）
+            - 源码: ${{ env.REPO_URL }} @ ${{ env.REPO_BRANCH }}
+            - 额外插件: ${{ env.EXTRA_PLUGINS }}
+            - 缓存: ${{ env.USE_CACHE }}（精确命中 ${{ steps.cache-restore.outputs.cache-hit }}）
+          files: ${{ github.workspace }}/firmware/*
+          fail_on_unmatched_files: false
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: build-log-${{ github.run_number }}
+          path: ${{ github.workspace }}/build.log
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------
+  # 只留当前这一代：key 里的提交号一变就产生新条目，旧条目白占 10GB 配额
+  # ---------------------------------------------------------------
+  cache-rollover:
+    needs: build
+    if: needs.build.outputs.cache_key != '' && vars.CACHE_ROLLOVER != 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Rollover
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREFIX: ${{ needs.build.outputs.cache_prefix }}
+          KEY: ${{ needs.build.outputs.cache_key }}
+        run: |
+          chmod +x scripts/ci/cache.sh
+          bash scripts/ci/cache.sh rollover

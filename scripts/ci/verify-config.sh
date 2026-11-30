@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================
-# scripts/ci/verify-config.sh —— defconfig 之后的配置校验（ACRH17）
+# scripts/ci/verify-config.sh —— defconfig 之后的配置校验（ZWRT / ZTE F7005MV3）
 #
 # 目的：把「几小时后才在编译期炸」的问题提前到 30 秒内暴露。
 #   defconfig 会静默丢弃源码树里不存在的符号 —— 机型选错、feeds 没装全、
@@ -8,7 +8,7 @@
 #
 # 用法: verify-config.sh <openwrt目录> <true|false>
 # 硬失败：板型不对、机型符号没选上
-# 软提示：无线方案 / 额外插件缺失（只 warning，不阻断）
+# 软提示：额外插件缺失（只 warning，不阻断）
 # =============================================================
 
 set -uo pipefail
@@ -19,10 +19,10 @@ EXTRA="${2:-false}"
 CI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EXTRA_FILE="${EXTRA_FILE:-$CI_DIR/../../config/extra-packages.config}"
 
-BOARD="ipq40xx"
-SUBTARGET="generic"
+BOARD="${BOARD:-zte}"
+SUBTARGET="${SUBTARGET:-zx279133}"
 CONF="${BOARD}_${SUBTARGET}"
-DEVICE="${DEVICE:-asus_rt-ac42u}"
+DEVICE="${DEVICE:-zte_f7005mv3}"
 
 cd "$OW" || { echo "::error::无法进入 $OW"; exit 1; }
 [ -f .config ] || { echo "::error::缺少 .config"; exit 1; }
@@ -53,16 +53,20 @@ else
   FAIL=1
 fi
 
-# ---- 3) 无线方案（ipq40xx generic 走 ath10k-ct，不是 mt76 / mt_wifi）----
-if grep -qx 'CONFIG_PACKAGE_kmod-ath10k-ct=y' .config; then
-  echo "无线驱动   : kmod-ath10k-ct ✅"
-else
-  echo "::warning::CONFIG_PACKAGE_kmod-ath10k-ct 未启用 —— 这个机型靠它才有 5G"
-fi
+# ---- 3) 内核版本（ZWRT zte 目标当前是 7.3）----
+K=$(grep -oE '^CONFIG_LINUX_[0-9_]+=y' .config | head -1 | sed 's/^CONFIG_LINUX_//; s/=y$//; s/_/./g')
+echo "内核       : ${K:-?}"
+case "$K" in
+  7.3) ;;
+  6.*|7.*) echo "::warning::内核是 ${K}，不是预期的 7.3（ZWRT 升级了内核？确认 patches-7.3 还在）" ;;
+  *) echo "::warning::没有识别到 CONFIG_LINUX_* 内核版本符号" ;;
+esac
+
+# ---- 4) 语言 ----
 grep -q '^CONFIG_LUCI_LANG_zh_Hans=y' .config && echo "中文界面   : 已启用 ✅" \
   || echo "::warning::CONFIG_LUCI_LANG_zh_Hans 未启用，LuCI 将是英文"
 
-# ---- 4) 额外插件 ----
+# ---- 5) 额外插件 ----
 if [ "$EXTRA" = "true" ]; then
   MISS=""
   TOTAL=0
@@ -86,7 +90,17 @@ else
   echo "额外插件   : 已按要求关闭"
 fi
 
-# ---- 5) 体积粗估（rootfs 包清单行数，仅参考）----
+# ---- 6) 代理内核来源（homeproxy 依赖 sing-box，不是 helloworld）----
+if grep -qx 'CONFIG_PACKAGE_luci-app-homeproxy=y' .config; then
+  if grep -qx 'CONFIG_PACKAGE_sing-box=y' .config; then
+    SB=$(grep -m1 '^PKG_VERSION:=' feeds/packages/net/sing-box/Makefile 2>/dev/null | sed 's/.*:=//')
+    echo "代理       : homeproxy + sing-box ${SB:-?} ✅"
+  else
+    echo "::warning::homeproxy 选了，但 sing-box 没进 .config —— 面板会没有可用内核"
+  fi
+fi
+
+# ---- 7) 体积粗估（rootfs 包清单行数，仅参考）----
 echo "包配置行数 : $(grep -c '^CONFIG_PACKAGE_.*=y' .config)"
 
 echo "========================================"
