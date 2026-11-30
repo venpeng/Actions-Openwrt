@@ -107,9 +107,12 @@ jobs:
           sudo mkswap /swapfile && sudo swapon /swapfile
 
           sudo -E apt-get -yqq update
-          sudo -E apt-get -yqq install build-essential clang llvm dwarves \
-            libssl-dev libelf-dev bc flex bison python3 python3-distutils \
-            xz-utils tar unzip zip zstd dos2unix ccache gettext \
+          # OpenWrt 官方要求的那一套（内核 7.3 还要 dwarves/pahole 生成 BTF）
+          sudo -E apt-get -yqq install build-essential clang llvm dwarves pahole \
+            libssl-dev libelf-dev libncurses-dev zlib1g-dev bc flex bison \
+            python3 python3-distutils python3-setuptools python3-pip \
+            gawk gettext perl patch cpio time \
+            xz-utils tar unzip zip zstd dos2unix ccache swig \
             rsync file wget curl git subversion 2>/dev/null || true
 
           sudo -E apt-get -yqq autoremove --purge || true
