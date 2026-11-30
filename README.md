@@ -13,7 +13,7 @@
 
 | 输入 | 取值 | 说明 |
 | --- | --- | --- |
-| `extra_plugins` | `true`（默认） / `false` | 是否编译 `config/extra-packages.config` 里的插件（18 项） |
+| `extra_plugins` | `true`（默认） / `false` | 是否编译 `config/extra-packages.config` 里的插件（20 项） |
 | `cache` | `enable`（默认） / `disable` | `disable` = 不读不写缓存，冷编译排障用 |
 | `ccache` | `false`（默认） / `true` | 打开后首次多编一个 ccache，之后 target 侧重编更快 |
 | `upload_release` | `true` / `false` | `false` 只上传 Artifact，不发 Release |
@@ -47,7 +47,7 @@ zstd 后不到 10 KB。
 
 ```
 config/base/zte.config            基础配置（7539 行，已剥离机型/profile/插件符号）
-config/extra-packages.config      额外插件清单（18 项，按 自编译插件配置.txt）
+config/extra-packages.config      额外插件清单（20 项，按 自编译插件配置.txt）
 scripts/ci/gen-config.sh          基础配置 + 机型 + 插件 -> openwrt/.config
 scripts/ci/verify-config.sh       defconfig 后校验：目标/机型/内核/语言/插件/代理
 scripts/ci/cache.sh               缓存助手：key/prepare/freeze/rollover/pack/unpack/status

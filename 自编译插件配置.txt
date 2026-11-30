@@ -7,6 +7,8 @@ LuCI ---> Applications ---> luci-app-ddns   #动态域名 DNS
 
 LuCI ---> Applications ---> luci-app-homeproxy #HomeProxy代理
 
+LuCI ---> Applications ---> luci-app-rtp2httpd  #IPTV组播转单播
+
 LuCI ---> Applications ---> luci-app-ttyd   #ttyd终端
 
 LuCI ---> Applications ---> luci-app-upnp   #通用即插即用UPnP（端口自动转发）
