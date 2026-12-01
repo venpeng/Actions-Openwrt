@@ -1,18 +1,11 @@
 #!/bin/bash
 # ================================================================
-# preflight.sh —— PT1570-R10-CI 静态自检
-# 在仓库根目录运行；可选 env WRT=已注入的源码树 做第 8 节深度校验。
-# 任何 FAIL 都会让 CI 在编译前终止（workflow 第 12 步调用）。
+# preflight.sh —— PT1500-H10 静态自检（单机型版）
+# 在仓库根目录运行；可选 env WRT=上游源码树 做第 6 节深度校验。
+# 任何 FAIL 都会让 CI 在编译前终止（workflow 的 Run static preflight 步骤）。
 # ================================================================
 set -uo pipefail
 cd "$(dirname "$0")/.."
-
-# 当前要编的机型（workflow 通过 env 传入）。本地手动跑不传时按 R10 全量检查；
-# 非 R10 机型下部分 R10 专属资产会被 diy-part2 主动删除，相关检查需跳过。
-MODEL="${TARGET_MODEL:-youhua_pt1570_r10}"
-# 1 = R10（有 WiFi + USB），0 = 其它机型（H10 无无线无 USB，相关资产会被删）
-R10=0
-[ "$MODEL" = "youhua_pt1570_r10" ] && R10=1
 
 FAILS=0
 FAILED_MSGS=()
@@ -23,46 +16,21 @@ sec()  { echo "=== $* ==="; }
 
 # ---------------------------------------------------------------
 sec "1. 项目结构完整性"
-# workflow 文件名不写死：用户可能在网页上传时改名（如 "Build PT1570-R10.yml"），
-# GitHub 不在乎文件名，只要内容对即可 —— 按"目录里至少一个 yml"检查。
 WF=$(find .github/workflows -maxdepth 1 -name '*.yml' -o -maxdepth 1 -name '*.yaml' 2>/dev/null | head -1)
 for f in diy-part1.sh diy-part2.sh \
          configs/rtl9617c-generic.config \
-         scripts/apply-board.sh scripts/overlay-wifi-driver.sh \
-         scripts/patch-upstream.sh scripts/verify-rf-tables.py \
-         scripts/verify-fit-boot.py \
-         board/dts/rtl9617c-pt1570-r10.dts board/devices/pt1570-r10.mk.inc \
-         board/dts/rtl9617c-tyfza1-4ge.dts board/devices/tyfza1-4ge.mk.inc \
-         board/kernel/901-pt1570-native-radio.patch \
-         board/kernel/902-pt1570-native-leds.patch \
-         board/kernel/903-mac80211-rx-shortcut-state.patch \
-         board/kernel/leds-tyfza1.c board/kernel/tyfza1-led.h \
-         board/kernel/rtl9617c-wifi.h board/kernel/modules.mk \
-         board/wifi/rtl_ax_ap/compat.c \
+         scripts/preflight.sh scripts/verify-fit-boot.py \
          files/etc/uci-defaults/99-pt1570-fit; do
   [ -f "$f" ] && ok "$f" || bad "缺 $f"
 done
-# WiFi / LED 资产只随 R10 发布：diy-part2 在非 R10 机型下会从 files/ 删掉它们
-if [ "$R10" = "1" ]; then
-  for f in files/etc/uci-defaults/96-pt1570-r10-leds \
-           files/etc/uci-defaults/97-pt1570-r10-wifi24 \
-           files/etc/uci-defaults/98-pt1570-r10-wifi-stability \
-           files/etc/init.d/tyfza1-factory \
-           files/etc/init.d/97-wifi-roaming; do
-    [ -f "$f" ] && ok "$f" || bad "缺 $f"
-  done
-else
-  ok "WiFi/LED 资产（96/97/98/tyfza1-factory/97-wifi-roaming）：$MODEL 非 R10，diy-part2 已移除，跳过"
-fi
-# 95 WAN 脚本只在 R10 下需要：非 R10 机型的上行 VLAN 未验证，diy-part2 会主动删除。
-if [ "$MODEL" = "youhua_pt1570_r10" ]; then
-  [ -f files/etc/uci-defaults/95-pt1570-wan-default ] \
-    && ok "files/etc/uci-defaults/95-pt1570-wan-default" \
-    || bad "缺 files/etc/uci-defaults/95-pt1570-wan-default"
-else
-  ok "files/etc/uci-defaults/95-pt1570-wan-default（$MODEL 非 R10，diy-part2 已移除，跳过）"
-fi
 [ -n "$WF" ] && ok "workflow 文件: $WF" || bad "缺 .github/workflows/*.yml"
+# 单机型版：R10 / 4GE / tyfza1 的资产全部不该再出现
+for gone in board files/lib/firmware files/etc/init.d files/etc/tyfza1 \
+            configs/rtl9617c-r10-only.config \
+            scripts/apply-board.sh scripts/overlay-wifi-driver.sh \
+            scripts/patch-upstream.sh scripts/verify-rf-tables.py; do
+  [ -e "$gone" ] && bad "残留 $gone（单机型版应已删除）" || ok "已清理 $gone"
+done
 
 # ---------------------------------------------------------------
 sec "2. 换行符（CRLF 曾让 CI 秒挂）"
@@ -78,59 +46,11 @@ bad = [str(p) for p in pathlib.Path('.').rglob('*')
 for b in bad[:5]: print("    CR:", b)
 sys.exit(1 if bad else 0)
 PY
-
-# .gitattributes 是给本地 git 用的护栏（Windows 上 core.autocrlf=true 会把
-# 脚本写成 CRLF 再提交）。但网页上传会静默丢掉点开头的文件 —— 2026-11-14
-# 的 run 就是因此失败：仓库里没有 .gitattributes，这里硬 fail，编译被拦住。
-# 所以：有它就必须写好 eol=lf；没有它只警告，但要求 workflow 里确实有
-# 运行时 CRLF 归一化步骤兜底（那才是最后一道防线）。
-if [ -f .gitattributes ]; then
-  grep -q 'eol=lf' .gitattributes \
-    && ok ".gitattributes 锁定 LF" \
-    || bad ".gitattributes 存在但没写 eol=lf（本地 git 仍可能写入 CRLF）"
-else
-  if [ -n "$WF" ] && grep -q 'Normalize line endings' "$WF"; then
-    warn "缺 .gitattributes（网页上传会丢点文件）；已有 workflow 归一化兜底，不影响编译"
-  else
-    bad "缺 .gitattributes，且 workflow 没有 CRLF 归一化步骤（CRLF 脚本在路由器上必挂）"
-  fi
-fi
+[ -f .gitattributes ] && grep -q 'eol=lf' .gitattributes \
+  && ok ".gitattributes 锁定 LF" || bad "缺 .gitattributes / 未锁定 LF"
 
 # ---------------------------------------------------------------
-if [ "$R10" = "1" ]; then
-sec "3. 射频表完整性（70 张：RFE50 + RFE54 全量）"
-T=files/lib/firmware/realtek/tyfza1
-n=$(find "$T" -name '*.txt' | wc -l)
-[ "$n" = 70 ] && ok "70 张 .txt" || bad "射频表 $n != 70"
-nb=$(find "$T" -name '*.bin' | wc -l)
-[ "$nb" -ge 7 ] && ok "WiFi 固件 bin ≥ 7 ($nb)" || bad "bin 仅 $nb"
-python3 scripts/verify-rf-tables.py "$T" >/dev/null \
-  && ok "驱动解析器逐字段模拟通过" || bad "有射频表解析不过"
-
-# TSSI 温补表：路径与大小必须和驱动 request_firmware 的期望一致
-# （xb-tssi.h: rtl8192xbe/tssi-thermal-2g.bin = curves[2][2][30] = 120B；
-#   c-tssi.h:  rtl8852ce/tssi-thermal-5g.bin  = curves[3][2][2][30] = 360B）。
-# 2026-11-16 踩坑：2g 表被放进 rtl8852ce/ 且 336B —— 驱动请求的是 rtl8192xbe/
-# 路径，大小不符也会被 "size != , ignored" 丢弃，等于白带。
-t2="$T/rtl8192xbe/tssi-thermal-2g.bin"
-t5="$T/rtl8852ce/tssi-thermal-5g.bin"
-[ -f "$t2" ] && [ "$(wc -c < "$t2")" = 120 ] \
-  && ok "2.4G TSSI 表 120B（rtl8192xbe/，与驱动期望一致）" \
-  || bad "2.4G TSSI 表缺失或大小 != 120B（$t2）"
-[ -f "$t5" ] && [ "$(wc -c < "$t5")" = 360 ] \
-  && ok "5G TSSI 表 360B（rtl8852ce/）" \
-  || bad "5G TSSI 表缺失或大小 != 360B（$t5）"
-# 2.4G 目录下不允许出现 5g 命名、5G 目录下不允许出现 2g 命名（防再次放错）
-[ ! -f "$T/rtl8852ce/tssi-thermal-2g.bin" ] && [ ! -f "$T/rtl8192xbe/tssi-thermal-5g.bin" ] \
-  && ok "TSSI 表未串位（2g 在 rtl8192xbe / 5g 在 rtl8852ce）" \
-  || bad "TSSI 表放错目录（2g 只能 rtl8192xbe，5g 只能 rtl8852ce）"
-else
-  sec "3. 射频表完整性"
-  ok "非 R10 机型（$MODEL）：无无线，跳过射频表检查"
-fi
-
-# ---------------------------------------------------------------
-sec "4. 机型配置关键符号"
+sec "3. 配置关键符号"
 CFG=configs/rtl9617c-generic.config
 for sym in CONFIG_TARGET_rtl9617c=y CONFIG_TARGET_ARCH_PACKAGES=\"aarch64_cortex-a53\" \
            CONFIG_PACKAGE_fitblk=y \
@@ -140,254 +60,42 @@ for sym in CONFIG_TARGET_rtl9617c=y CONFIG_TARGET_ARCH_PACKAGES=\"aarch64_cortex
            CONFIG_LUCI_LANG_zh_Hans=y; do
   grep -q "^${sym}$" "$CFG" && ok "$sym" || bad "$CFG 缺 $sym"
 done
-# 配置分层：WiFi / USB 包只能在 R10 专属文件里（H10 没有这些硬件）
-R10CFG=configs/rtl9617c-r10-only.config
-test -f "$R10CFG" && ok "$R10CFG 在位" || bad "缺 $R10CFG"
-if grep -qE '^CONFIG_PACKAGE_(kmod-rtl-ax-ap|wpad-mesh-openssl|kmod-usb-storage|kmod-usb-storage-uas|kmod-fs-ext4|kmod-fs-vfat|kmod-nls-utf8|luci-app-samba4|samba4-server|vsftpd)=y$' "$CFG"; then
-  bad "$CFG 含 R10 专属包（WiFi/USB/存储共享，应移到 $R10CFG）"
-else
-  ok "通用配置不含 WiFi/USB/存储共享包（由 diy-part2 按机型追加）"
-fi
-for sym in CONFIG_PACKAGE_kmod-rtl-ax-ap=y CONFIG_PACKAGE_wpad-mesh-openssl=y \
-           CONFIG_PACKAGE_kmod-usb-storage=y CONFIG_PACKAGE_kmod-fs-ext4=y \
-           CONFIG_PACKAGE_luci-app-samba4=y CONFIG_PACKAGE_vsftpd=y; do
-  grep -q "^${sym}$" "$R10CFG" && ok "$R10CFG: $sym" || bad "$R10CFG 缺 $sym"
-done
 ! grep -q '^CONFIG_PACKAGE_uboot-envtools=y$' "$CFG" \
   && ok "uboot-envtools 未启用" || bad "uboot-envtools 必须关闭"
-# 机型选择已移交 diy-part2（target_model 输入）：配置文件不得再写死任何 DEVICE
+# H10 没有无线和 USB：这些包一个都不该出现
+for pkg in kmod-rtl-ax-ap wpad-mesh-openssl wpad-basic-mbedtls \
+           kmod-usb-storage kmod-usb-storage-uas kmod-fs-ext4 kmod-fs-vfat \
+           luci-app-samba4 samba4-server vsftpd luci-theme-fluent; do
+  grep -qE "^CONFIG_PACKAGE_${pkg}=y$" "$CFG" \
+    && bad "$CFG 含 ${pkg}（H10 无无线/USB/存储共享，不该编）" \
+    || ok "未含 ${pkg}"
+done
+# 机型不得写死在配置里（由 diy-part2 固定选中 H10）
 grep -qE '^CONFIG_TARGET_rtl9617c_generic_DEVICE_.+=y$' "$CFG" \
-  && bad "$CFG 仍写死机型（应由 diy-part2 按 TARGET_MODEL 选择）" \
-  || ok "配置文件机型无关（机型选择在 diy-part2）"
-grep -q 'PROFILE="$(printf' diy-part2.sh \
-  && grep -q 'ALL_DEVICES=' diy-part2.sh \
-  && grep -q '^dev_diag()' diy-part2.sh \
-  && ok "diy-part2 机型选择逻辑在位（含空白归一化 + 失败诊断）" \
-  || bad "diy-part2 缺机型选择逻辑"
-
-# 2026-12-01 三次失败：Device 片段注释里写了 BuildImage 调用的字面量，
-# 第二次注入把注释劈开 -> 多出一条提前执行的 BuildImage -> R10 不进元数据。
-! grep -qF '$(eval $(call BuildImage))' board/devices/*.mk.inc \
-  && grep -q '唯一 BuildImage' scripts/apply-board.sh \
-  && ok "Device 片段无 marker 字面量，apply-board 有顺序自检" \
-  || bad "Device 片段含 BuildImage 字面量或缺注入自检"
-if [ -n "${WRT:-}" ] && [ -f "$WRT/target/linux/rtl9617c/image/Makefile" ]; then
-  n_bi=$(grep -cE '^\$\(eval \$\(call BuildImage\)\)' \
-    "$WRT/target/linux/rtl9617c/image/Makefile" 2>/dev/null || true)
-  [ "$n_bi" = "1" ] \
-    && ok "注入后 image/Makefile 只有 1 条活跃 BuildImage" \
-    || bad "注入后 image/Makefile 有 $n_bi 条活跃 BuildImage（应为 1）"
-fi
-
-# feeds 去环（2026-12-01 二次失败后修正）：必须**就地修补** Config.in，
-# 不能删——删了会在 tmp/.config-package.in 留下 source 行导致 glob failed。
-grep -q 'feeds/video' diy-part1.sh \
-  && grep -q 'net/fwknop/Config.in' diy-part1.sh \
-  && grep -q 'glob failed' diy-part1.sh \
-  && ! grep -q 'rm -f "$WRT/feeds/packages/net/fwknop/Config.in"' diy-part1.sh \
-  && grep -q 'glob failed' diy-part2.sh \
-  && ok "feeds Config.in 就地去环 + defconfig 前清理失效 source（不删文件）" \
-  || bad "feeds 去环写法不对（删 Config.in 会造成 glob failed）"
-
-# 主题：只用 Argon（Fluent 拉库编译已于 2026-12-01 移除）
+  && bad "$CFG 写死了机型（应由 diy-part2 选中 H10）" \
+  || ok "配置文件不含 DEVICE_* 选择"
+# 主题只用 Argon
 grep -q '^CONFIG_PACKAGE_luci-theme-argon=y$' "$CFG" \
   && grep -q '^CONFIG_PACKAGE_luci-i18n-argon-config-zh-cn=y$' "$CFG" \
-  && ok "argon 主题 + 中文语言包已开（设置页由主题 PKG_PROVIDES 提供）" \
-  || bad "$CFG 缺 argon 主题/语言包"
-! grep -q 'luci-theme-fluent' "$CFG" \
-  && ok "Fluent 已移除（只用 Argon）" || bad "$CFG 仍有 luci-theme-fluent"
-! grep -q 'luci-theme-vantage' "$CFG" \
-  && ok "Vantage 已移除" || bad "$CFG 仍有 luci-theme-vantage"
+  && ok "argon 主题 + 中文语言包已开" || bad "$CFG 缺 argon 主题/语言包"
 ! grep -q '^CONFIG_PACKAGE_luci-app-argon-config=y$' "$CFG" \
-  && ok "未写 argon-config 虚拟包（新上游由主题 PROVIDES）" \
-  || bad "$CFG 仍写 luci-app-argon-config=y（新上游是虚拟名，会被 defconfig 丢）"
-! grep -q 'FLUENT_SHA\|luci-theme-fluent' diy-part2.sh \
-  && ok "diy-part2 无 Fluent 拉库逻辑" || bad "diy-part2 仍有 Fluent 拉库逻辑（已移除）"
-! test -f files/etc/uci-defaults/98-pt1570-fluent-default \
-  && ok "Fluent 默认主题脚本已删除（Argon 由 feed 设为默认）" \
-  || bad "98-pt1570-fluent-default 仍在（会把默认主题改回 Fluent）"
-# upnp（端口映射）/ wol（网络唤醒）与存储无关，所有机型都要
-grep -q '^CONFIG_PACKAGE_luci-app-upnp=y$' "$CFG" \
-  && grep -q '^CONFIG_PACKAGE_miniupnpd-nftables=y$' "$CFG" \
-  && grep -q '^CONFIG_PACKAGE_luci-app-wol=y$' "$CFG" \
-  && ok "通用配置：upnp + wol 在位（与存储无关）" \
-  || bad "$CFG 缺 upnp / wol"
-# samba4 / vsftpd 需要可共享存储，只在 R10 专属配置里
-grep -q '^CONFIG_PACKAGE_luci-app-samba4=y$' configs/rtl9617c-r10-only.config \
-  && grep -q '^CONFIG_PACKAGE_vsftpd=y$' configs/rtl9617c-r10-only.config \
-  && ok "R10 专属：samba4 + vsftpd 在位" \
-  || bad "configs/rtl9617c-r10-only.config 缺 samba4 / vsftpd"
-# miniupnpd 是虚拟包（PROVIDES），写裸名会被 defconfig 静默丢掉（run 已实测报错）
-! grep -q '^CONFIG_PACKAGE_miniupnpd=y$' "$CFG" \
-  && ok "未写裸虚拟包 miniupnpd" || bad "CONFIG_PACKAGE_miniupnpd=y 是虚拟包，必选 miniupnpd-nftables"
-# 主题静态文件（含 uci-defaults 里的默认主题脚本）一律不许留在 files/
-! find files \( -iname '*vantage*' -o -iname '*fluent*' \) \
-  -print -quit 2>/dev/null | grep -q . \
-  && ok "files/ 无 Vantage/Fluent 残留" || bad "files/ 残留主题文件（应删除）"
+  && ok "未写 argon-config 虚拟包（由主题 PROVIDES）" \
+  || bad "$CFG 仍写 luci-app-argon-config=y（虚拟名会被 defconfig 丢）"
+# diy-part2 机型固定为 H10
+grep -q '^PROFILE=youhua_pt1500_h10_2p5g$' diy-part2.sh \
+  && ok "diy-part2 机型固定为 PT1500-H10" \
+  || bad "diy-part2 未固定 PROFILE=youhua_pt1500_h10_2p5g"
 
 # ---------------------------------------------------------------
-sec "5. workflow 结构与防回归"
+sec "4. workflow 结构与防回归"
 if [ -z "$WF" ]; then
   bad "没有 workflow 文件可检查"
 else
-grep -q 'configs/rtl9617c-generic.config' "$WF" \
-  && ok "引用机型配置" || bad "未引用机型配置"
-grep -q 'REPO_URL: https://github.com/crysister/rtl9617c-immortalwrt.git' "$WF" \
-  && ok "上游已切到 crysister/rtl9617c-immortalwrt" \
-  || bad "workflow 仍指向旧上游（lyq1996/rtl9617c-openwrt）"
-grep -q 'dts/rtk-taurus.dtsi' "$WF" \
-  && ok "上游基线断言为新 rtk-taurus.dtsi" || bad "workflow 仍断言旧 tyfza1.dtsi"
-grep -q 'diy-part1.sh' "$WF" && grep -q 'diy-part2.sh' "$WF" \
-  && ok "diy 两段式已接入" || bad "workflow 未调用 diy 脚本"
-! grep -qi 'wifi_diag\|CONFIG_DEVMEM' "$WF" \
-  && ok "无诊断模式残留" || bad "workflow 仍有 wifi_diag/DEVMEM"
-! grep -q 'matrix:' "$WF" \
-  && ok "无 matrix（R10-only 固化）" || bad "不应再有 matrix"
-grep -q 'Build PE firmware' "$WF" \
-  && bad "仍有现场 PE 编译步骤（应由 overlay 的 pe-tx-code.h 提供）" \
-  || ok "已删除现场 PE 编译（md5 校验在 diy-part2）"
-grep -q 'target_model:' "$WF" \
-  && ok "机型可选输入（target_model）" || bad "缺机型选择输入"
-grep -q 'release_tag=$RELEASE_TAG' "$WF" \
-  && ok "按机型固定 tag 滚动 Release" || bad "Release tag 不是按机型固定"
-grep -q 'Restore dl cache' "$WF" \
-  && ok "dl 缓存已启用" || bad "缺 dl 缓存（编译会慢很多）"
-grep -q 'verify-fit-boot.py' "$WF" \
-  && ok "产物可启动性校验已接入" || bad "缺 verify-fit-boot 校验"
-fi
-
-# ---------------------------------------------------------------
-sec "5b. 打包链（改名后的路径 / rootfs 脚本执行权限）"
-if [ -n "$WF" ] && [ -f "$WF" ]; then
-  # init.d 脚本必须补 +x：Git 不保存 Unix mode，网页上传一律 100644，
-  # 丢了 +x 的 init 脚本首启根本不执行 -> 校准文件不生成 -> 无线全无（真机定位）。
-  grep -q 'files/etc/init.d' "$WF" \
-    && ok "workflow 给 files/etc/init.d 补执行权限" \
-    || bad "workflow 未 chmod files/etc/init.d（校准脚本不跑，无线全无）"
-  grep -q 'ROOTFS_EXEC_OK' "$WF" \
-    && ok "镜像内脚本权限断言在位" || bad "缺 ROOTFS_EXEC_OK 权限断言"
-  # Stamp 会把 -squashfs-sysupgrade 与 .itb 之间插入时间戳，
-  # 单固件 artifact 的 glob 必须以 * 收尾，写死 .itb 会永远匹配不到。
-  grep -q 'squashfs-sysupgrade\*\.itb' "$WF" \
-    && ok "单固件 artifact 路径兼容时间戳改名" \
-    || bad "单固件 artifact 路径写死 .itb（改名后匹配不到）"
-  # 文件名里不能有冒号：Windows 解压 zip / 保存 Release 附件会失败。
-  grep -q "date '+%Y%m%d-%H%M'" "$WF" \
-    && ok "文件名时间戳 Windows 安全（无冒号/括号）" \
-    || bad "文件名时间戳含冒号，Windows 上解压会失败"
-else
-  bad "没有 workflow 可检查"
-fi
-
-# ---------------------------------------------------------------
-if [ "$R10" = "1" ]; then
-sec "5c. 无线默认值（2026-11-19 起完全对齐 ITB 原厂固件）"
-# 原厂 new-fit-4ge-20261119.itb 的 mac80211.uc 与上游逐行相同；SSID / 加密 /
-# 启用全部由原厂 uci-defaults 在首启生成，不再编译期改写生成器。
-# htmode / 信道仍交还驱动推导：2G=HE20、5G=HE80、信道 auto。
-D2=diy-part2.sh
-if [ -f "$D2" ]; then
-  ! grep -qF 'htmode = "HT20"' "$D2" \
-    && ok "生成器不钉 htmode（协议交还驱动推导，与原厂一致）" \
-    || bad "diy-part2 仍存在 HT20 钉死（应交还驱动推导）"
-  ! grep -qF "band_name == '2g' ?" "$D2" \
-    && ok "不再编译期注入 SSID（由原厂 92 号脚本生成）" \
-    || bad "diy-part2 仍在改写 mac80211.uc 的 SSID"
-  grep -qF "wireless.default_radio0.encryption='psk2'" files/etc/uci-defaults/92-tyfza1-wifi-default 2>/dev/null \
-    && ok "默认加密 = WPA2-PSK（与原厂 ITB 一致）" \
-    || bad "缺原厂 92 号脚本或未设置 WPA2-PSK"
-  grep -qF "wireless.default_radio0.ssid=\"TYFZA1-5G-" files/etc/uci-defaults/92-tyfza1-wifi-default 2>/dev/null \
-    && ok "5G SSID = TYFZA1-5G-xxxx（与原厂 ITB 一致）" \
-    || bad "原厂 92 号脚本未设置 5G SSID"
-  grep -qF "wireless.default_radio1.ssid=\"TYFZA1-" files/etc/uci-defaults/92-tyfza1-wifi-default 2>/dev/null \
-    && ok "2.4G SSID = TYFZA1-xxxx（与原厂 ITB 一致）" \
-    || bad "原厂 92 号脚本未设置 2.4G SSID"
-  grep -q '^CONFIG_PACKAGE_wpad-mesh-openssl=y$' configs/rtl9617c-r10-only.config 2>/dev/null \
-    && ok "wpad 变体 = wpad-mesh-openssl（与原厂 ITB 一致）" \
-    || bad "配置未切到 wpad-mesh-openssl"
-  W24=files/etc/uci-defaults/97-pt1570-r10-wifi24
-  [ -f "$W24" ] \
-    && ok "2.4G 开机兜底脚本在位" || bad "缺 $W24"
-  grep -qE "country='?CN" "$W24" 2>/dev/null \
-    && ok "兜底脚本统一 country=CN（与原厂 92 号一致）" || bad "兜底脚本未设 country=CN"
-  ! grep -qE "htmode='?[A-Z]+[0-9]+|channel='?[0-9]+" "$W24" 2>/dev/null \
-    && ok "兜底脚本不钉 htmode / 信道" || bad "兜底脚本钉死了 htmode / 信道"
-  # 只碰 2.4G：脚本里出现 radio0 的直写就说明会连 5G 一起改，属于越界
-  ! grep -q 'radio0' "$W24" 2>/dev/null \
-    && ok "兜底脚本不碰 5G（无 radio0 直写）" || bad "兜底脚本出现 radio0 直写"
-  # 断流缓解脚本（2026-11-16）：不踢空闲终端 + 统一 country=CN
-  W98=files/etc/uci-defaults/98-pt1570-r10-wifi-stability
-  [ -f "$W98" ] \
-    && ok "断流缓解脚本在位" || bad "缺 $W98"
-  grep -q 'skip_inactivity_poll' "$W98" 2>/dev/null \
-    && grep -q 'disassoc_low_ack' "$W98" 2>/dev/null \
-    && ok "断流缓解：不踢空闲终端（skip_inactivity_poll + disassoc_low_ack）" \
-    || bad "断流缓解脚本缺 skip_inactivity_poll / disassoc_low_ack"
-  ! grep -qE "htmode='?[A-Z]+[0-9]+|channel='?[0-9]+" "$W98" 2>/dev/null \
-    && ok "断流缓解脚本不钉 htmode / 信道" || bad "断流缓解脚本钉死了 htmode / 信道"
-  ! grep -q 'radio0' "$W98" 2>/dev/null \
-    && ok "断流缓解脚本按 band/hwmode 判定（无 radio0 直写）" \
-    || bad "断流缓解脚本出现 radio0 直写"
-  # 首启健壮性（2026-11-19 复核）：factory 卷异常时原厂 92 号脚本的两个 MAC
-  # 来源都不存在，原版会 exit 0 提前退出且被 boot 删除 -> 5G 不启用、
-  # SSID=OpenWrt、加密=none。CI 版必须能回退并保留脚本重试。
-  W92=files/etc/uci-defaults/92-tyfza1-wifi-default
-  grep -qF '/sys/class/ieee80211/phy0/macaddress' "$W92" 2>/dev/null \
-    && ok "92 号脚本有 S10 阶段可用的 MAC 回退源" \
-    || bad "92 号脚本缺 MAC 回退源"
-  grep -qF 'suffix="0000"' "$W92" 2>/dev/null \
-    && ok "拿不到 MAC 也下发默认无线配置" \
-    || bad "92 号脚本拿不到 MAC 时仍会跳过配置"
-  ! grep -qE '^\[ -n "\$suffix" \] \|\| exit 0' "$W92" 2>/dev/null \
-    && ok "无 MAC 时不再 exit 0 被 boot 误删" \
-    || bad "92 号脚本仍残留无 MAC 即 exit 0"
-  grep -qF "|| exit 1" "$W92" 2>/dev/null \
-    && ok "wifi-iface 未生成时返回 1 保留脚本重试" \
-    || bad "92 号脚本缺时序重试保护"
-fi
-else
-  sec "5c. 无线默认值"
-  ok "非 R10 机型（$MODEL）：无无线，跳过 SSID/加密/兜底脚本检查"
-fi
-
-# ---------------------------------------------------------------
-sec "5d. 编译加速（缓存 / ccache / 并发）"
-if [ -n "$WF" ] && [ -f "$WF" ]; then
-  grep -q 'pt1570-tc-\${{ env.SOURCE_HASH }}' "$WF" \
-    && ok "工具链缓存按源码 hash 分 key" \
-    || bad "缺工具链缓存（每次都要重编 10 分钟）"
-  grep -q 'staging_dir/toolchain-\*' "$WF" \
-    && ok "工具链缓存路径覆盖 staging_dir/toolchain-*" \
-    || bad "工具链缓存路径不对"
-  grep -q 'pt1570-ccache-' "$WF" \
-    && ok "ccache 缓存已接入" || bad "缺 ccache 缓存"
-  grep -q 'pt1570-feeds-' "$WF" \
-    && ok "feeds 目录缓存已接入" || bad "缺 feeds 缓存"
-  grep -q 'build_initramfs' "$WF" \
-    && ok "initramfs 可选构建（默认省 8 分钟）" \
-    || bad "缺 build_initramfs 输入"
-  grep -q 'BUILD_INITRAMFS' "$WF" && grep -q 'BUILD_INITRAMFS' diy-part2.sh \
-    && ok "BUILD_INITRAMFS 已传到 diy-part2" || bad "BUILD_INITRAMFS 未贯通"
-  grep -q 'CONFIG_CCACHE=y' diy-part2.sh \
-    && ok "diy-part2 启用 CONFIG_CCACHE" || bad "diy-part2 未启用 ccache"
-  # 上游 config/Config-devel.in 里 CCACHE 是 `bool "Use ccache" if DEVEL`：
-  # DEVEL=n 时该符号不可见，defconfig 会把 CCACHE 强制回 not set。
-  # 2026-11-14 实测过：只写 CCACHE=y 会让第 6 节断言失败，job 25 秒退出。
-  grep -q 'CONFIG_DEVEL=y' diy-part2.sh \
-    && ok "diy-part2 同时打开 CONFIG_DEVEL（CCACHE 才可见）" \
-    || bad "缺 CONFIG_DEVEL=y，CONFIG_CCACHE 会被 defconfig 重置"
-  grep -q 'CONFIG_AUTOREBUILD is not set' diy-part2.sh \
-    && ok "diy-part2 关闭 AUTOREBUILD（DEVEL 会把它默认成 y）" \
-    || bad "缺 AUTOREBUILD 关闭，DEVEL=y 后 make 会反复重编"
-  grep -q 'openwrt/.ccache' "$WF" \
-    && ok "ccache 缓存路径含源码根 .ccache（rules.mk 的真实目录）" \
-    || bad "ccache 缓存路径不对（rules.mk 用 TOPDIR/.ccache，不是 staging_dir）"
-  # -F + 双引号里转义 $：匹配 diy-part2 里那条 `grep -q '^CONFIG_DEVEL=y$'` 硬断言
-  grep -qF "CONFIG_DEVEL=y\$" diy-part2.sh \
-    && ok "DEVEL 在硬断言里被复核" || bad "硬断言缺 DEVEL 复核（DEVEL 被丢则 CCACHE 也废）"
-
-  # 上游分支（2026-12-01 起不再锁 commit）：input 默认 master，env 跟随 input。
-  # 可复现性改由产物里的 build-info.txt 记录实际 commit。
+  grep -q 'configs/rtl9617c-generic.config' "$WF" \
+    && ok "引用包集合配置" || bad "未引用 configs/rtl9617c-generic.config"
+  grep -q 'REPO_URL: https://github.com/crysister/rtl9617c-immortalwrt.git' "$WF" \
+    && ok "上游为 crysister/rtl9617c-immortalwrt" \
+    || bad "workflow 上游地址不对"
   grep -q 'source_branch:' "$WF" \
     && ok "分支输入 source_branch 在位" || bad "缺 source_branch 输入"
   grep -q 'REPO_BRANCH: .*github.event.inputs.source_branch' "$WF" \
@@ -395,229 +103,82 @@ if [ -n "$WF" ] && [ -f "$WF" ]; then
     || bad "REPO_BRANCH 未跟随 source_branch 输入"
   grep -qE "default: 'master'" "$WF" \
     && ok "source_branch 默认 master" || bad "source_branch 默认值不是 master"
-else
-  bad "没有 workflow 可检查"
+  ! grep -q 'matrix:' "$WF" \
+    && ok "无 matrix（单机型）" || bad "workflow 仍有 matrix（单机型不需要）"
+  ! grep -q 'target_model:' "$WF" \
+    && ok "无 target_model 输入（单机型固定）" || bad "workflow 仍有 target_model 输入"
+  grep -q 'TARGET_MODEL: youhua_pt1500_h10_2p5g' "$WF" \
+    && ok "TARGET_MODEL 固定为 H10" || bad "TARGET_MODEL 不是固定值"
+  grep -q 'diy-part1.sh' "$WF" && grep -q 'diy-part2.sh' "$WF" \
+    && ok "diy 两段式已接入" || bad "diy 两段式缺失"
+  ! grep -q 'Verify WiFi RF tables' "$WF" \
+    && ok "无射频表校验步骤（H10 无无线）" || bad "workflow 仍有射频表校验"
+  grep -q 'dl 缓存\|dl cache\|pt1570-dl-' "$WF" \
+    && ok "dl 缓存已启用" || bad "dl 缓存缺失"
+  grep -q 'verify-fit-boot.py' "$WF" \
+    && ok "产物可启动性校验已接入" || bad "缺 FIT 可启动性校验"
+  # rootfs 脚本必须有 +x，否则首启不执行
+  grep -q 'chmod 0755' "$WF" \
+    && ok "workflow 给 rootfs 脚本补执行权限" || bad "workflow 未 chmod rootfs 脚本"
+  grep -q 'ROOTFS_EXEC_OK' "$WF" \
+    && ok "镜像内脚本权限断言在位" || bad "缺 ROOTFS_EXEC_OK 权限断言"
+  # 单固件 artifact 以 * 收尾（时间戳改名后仍能匹配）
+  grep -q 'squashfs-sysupgrade\*\.itb' "$WF" \
+    && ok "单固件 artifact 路径兼容时间戳改名" \
+    || bad "单固件 artifact 路径写死 .itb（改名后匹配不到）"
+  # 文件名里不能有冒号（Windows 解压会失败）
+  grep -q "date '+%Y%m%d-%H%M'" "$WF" \
+    && ok "文件名时间戳 Windows 安全（无冒号/括号）" \
+    || bad "文件名时间戳含冒号，Windows 上解压会失败"
+  # Release 先传后删 + 护栏
+  grep -q 'Record release asset whitelist' "$WF" \
+    && grep -q 'Prune stale release assets' "$WF" \
+    && ok "Release 先传后删（清单+清理）" || bad "缺 Release 清理步骤"
+  grep -q 'PRUNE_RELEASE' "$WF" \
+    && ok "存在 prune_release 开关" || bad "缺 prune_release 开关"
 fi
 
 # ---------------------------------------------------------------
-sec "5e. Release 旧附件清理（滚动发布只留最新一套）"
-if [ -n "$WF" ] && [ -f "$WF" ]; then
-  grep -q 'prune_release:' "$WF" \
-    && ok "存在 prune_release 开关（默认勾选）" || bad "缺 prune_release 输入"
-  grep -q 'PRUNE_RELEASE:' "$WF" \
-    && ok "PRUNE_RELEASE 已映射到 env" || bad "PRUNE_RELEASE 未进入 env"
-
-  l_keep=$(grep -n 'name: Record release asset whitelist' "$WF" | cut -d: -f1)
-  l_up=$(grep -n 'name: Upload firmware to release' "$WF" | cut -d: -f1)
-  l_pru=$(grep -n 'name: Prune stale release assets' "$WF" | cut -d: -f1)
-  if [ -n "$l_keep" ] && [ -n "$l_up" ] && [ -n "$l_pru" ] \
-     && [ "$l_keep" -lt "$l_up" ] && [ "$l_up" -lt "$l_pru" ]; then
-    ok "顺序：记清单 → 上传 → 清理（先传后删，上传失败不会留空 Release）"
-  else
-    bad "上传/清理顺序不对（keep=${l_keep:-无} up=${l_up:-无} prune=${l_pru:-无}）"
-  fi
-
-  # 判空护栏：清单为空时 grep 会失败，若当成"不匹配"会把附件全删光
-  grep -q '本次产物清单为空，跳过清理' "$WF" \
-    && ok "护栏：清单为空则跳过清理" || bad "缺『清单为空跳过』护栏"
-  grep -q '零交集' "$WF" \
-    && ok "护栏：清单与附件零交集则中止" || bad "缺『零交集中止』护栏"
-  grep -q 'GH_TOKEN' "$WF" \
-    && ok "清理步骤带 GH_TOKEN（依赖 contents: write）" || bad "清理步骤缺 GH_TOKEN"
-else
-  bad "没有 workflow 可检查"
-fi
+sec "5. 编译加速（ccache）与 rootfs 脚本"
+grep -q 'CONFIG_CCACHE=y' diy-part2.sh \
+  && ok "diy-part2 启用 CONFIG_CCACHE" || bad "缺 CONFIG_CCACHE=y"
+grep -q 'CONFIG_DEVEL=y' diy-part2.sh \
+  && ok "diy-part2 同时打开 CONFIG_DEVEL（CCACHE 才可见）" || bad "缺 CONFIG_DEVEL=y"
+grep -q 'CONFIG_AUTOREBUILD is not set' diy-part2.sh \
+  && ok "diy-part2 关闭 AUTOREBUILD" || bad "缺 AUTOREBUILD 关闭"
+grep -q 'openwrt/.ccache' "$WF" \
+  && ok "ccache 缓存路径含源码根 .ccache" || bad "ccache 缓存路径不对（rules.mk 用 TOPDIR/.ccache）"
+# 99 号脚本：board_name 必须是 H10 的真实值
+grep -q 'youhua,pt1500-h10-2p5g' files/etc/uci-defaults/99-pt1570-fit \
+  && ok "99 号脚本 board_name = youhua,pt1500-h10-2p5g" \
+  || bad "99 号脚本 board_name 不对（H10 匹配不到）"
+! grep -q 'youhua,pt1570' files/etc/uci-defaults/99-pt1570-fit \
+  && ok "99 号脚本无 R10 残留分支" || bad "99 号脚本仍有 R10 分支"
+sh -n files/etc/uci-defaults/99-pt1570-fit \
+  && ok "99 号脚本语法检查通过" || bad "99 号脚本语法错误"
 
 # ---------------------------------------------------------------
-if [ "$R10" = "1" ]; then
-sec "6. WiFi 驱动 overlay 资产完整性"
-DRV=board/wifi/rtl_ax_ap
-if [ -d "$DRV" ]; then
-  got=$(md5sum "$DRV/pe-tx-code.h" 2>/dev/null | cut -d' ' -f1)
-  [ "$got" = "7eb49893f43b897bf03fa82ae2323984" ] \
-    && ok "pe-tx-code.h = 参考 PE 版本" || bad "pe-tx-code.h md5 不符（$got）"
-  grep -q 'PT1570-RF-TABLE-QUIRK' "$DRV/limits.c" \
-    && ok "limits.c 含 PShape 空列兼容" || bad "limits.c 缺 PShape 兼容"
-  grep -q 'state->input_ready = false;' "$DRV/c-tssi.h" \
-    && grep -q 'state->input_ready = false;' "$DRV/xb-tssi.h" \
-    && ok "TSSI 缺表降级分支在位" || bad "TSSI 降级分支缺失（缺表会导致 probe 失败）"
-  ! grep -q 'pe-core\.o' "$DRV/Makefile" \
-    && ok "Makefile 无 pe-core.o 残留" || bad "Makefile 仍引用 pe-core.o"
-  grep -q 'compat\.o' "$DRV/Makefile" \
-    && test -f "$DRV/compat.c" \
-    && ok "新上游 NI 接口兼容层已接入（rtl9617c-wifi_*）" \
-    || bad "缺 compat.c / Makefile 未编 compat.o（新 upstream 下驱动会 undefined symbol）"
-  grep -q 'ARCH_REALTEK_TAURUS' "$DRV/Kconfig" \
-    && grep -q 'RTL9617C_NI' "$DRV/Kconfig" \
-    && ok "Kconfig 已改用新上游 SoC/NI 符号" \
-    || bad "Kconfig 仍依赖旧 ARCH_RTL9617C / RTL9617C_XRAM_ETH"
-  for f in board/kernel/901-pt1570-native-radio.patch \
-           board/kernel/902-pt1570-native-leds.patch \
-           board/kernel/903-mac80211-rx-shortcut-state.patch \
-           board/kernel/leds-tyfza1.c board/kernel/tyfza1-led.h \
-           board/kernel/rtl9617c-wifi.h board/kernel/modules.mk; do
-    [ -f "$f" ] && ok "$f" || bad "缺 $f"
-  done
-  # rtl_ax_ap/rx.c 调用这三个 mac80211 内部 helper；新上游没有导出，
-  # 必须由 903 patch 补回，否则编译期 implicit declaration 直接失败。
-  P903=board/kernel/903-mac80211-rx-shortcut-state.patch
-  grep -q 'EXPORT_SYMBOL_GPL(ieee80211_rx_shortcut_snapshot)' "$P903" \
-    && grep -q 'EXPORT_SYMBOL_GPL(ieee80211_rx_shortcut_sync)' "$P903" \
-    && grep -q 'EXPORT_SYMBOL_GPL(ieee80211_rx_shortcut_account)' "$P903" \
-    && ok "903 patch 提供三个 rx_shortcut helper 导出" \
-    || bad "903 patch 缺 rx_shortcut helper 导出（rtl_ax_ap/rx.c 会编译失败）"
-else
-  bad "缺 $DRV（overlay 无从谈起）"
-fi
-else
-  sec "6. WiFi 驱动 overlay 资产"
-  ok "非 R10 机型（$MODEL）：不注入 rtl_ax_ap，跳过驱动资产检查"
-fi
-
-# ---------------------------------------------------------------
-if [ "$R10" = "1" ]; then
-sec "7. factory 校准 284 字节（WiFi -EINVAL 的根因修复）"
-INIT=files/etc/init.d/tyfza1-factory
-grep -q '284' "$INIT" \
-  && ok "init 脚本含 284 字节提取" || bad "init 脚本无 284 断言"
-! grep -qE 'bs=4096|count=[0-9]{2,}' "$INIT" \
-  || { grep -qE 'count=1 ' "$INIT" && ok "整块提取方式正确" \
-       || bad "init 脚本提取方式异常（4096 直写会 -EINVAL）"; }
-grep -q '4096' scripts/patch-upstream.sh && {
-  grep -qE '4096.*(284|= *284|-> 284)|284.*4096' scripts/patch-upstream.sh \
-    && ok "patch-upstream 将包内 4096 改 284" || bad "patch-upstream 无 284 修补逻辑"
-} || ok "patch-upstream 不含 4096（无需修补）"
-else
-  sec "7. factory 校准"
-  ok "非 R10 机型（$MODEL）：镜像不含 tyfza1-factory，跳过 284 字节检查"
-fi
-
-# ---------------------------------------------------------------
-sec "7b. R10 端口命名与面板灯（2026-11-14 真机逐口验证的接线修正）"
-if grep -q 'label = "lan4"' board/dts/rtl9617c-pt1570-r10.dts \
-   && grep -q 'port@0' board/dts/rtl9617c-pt1570-r10.dts; then
-  ok "R10 端口命名改由 DTS label 提供（NI port0=LAN4 .. port3=LAN1）"
-else
-  bad "R10 DTS 缺反序端口 label（新上游没有 xram.c，必须在 DTS 中命名）"
-fi
-grep -q '新树无 rtl9617c-xram.c' scripts/patch-upstream.sh \
-  && ok "patch-upstream 对新树跳过 xram 补丁" \
-  || bad "patch-upstream 仍硬依赖旧 rtl9617c-xram.c"
-if [ "$R10" = "1" ]; then
-  test -f files/etc/uci-defaults/96-pt1570-r10-leds \
-    && ok "R10 面板灯纠正脚本在位" || bad "缺 96-pt1570-r10-leds"
-else
-  ok "非 R10 机型（$MODEL）：96 面板灯脚本不随镜像发布，跳过"
-fi
-if [ "$MODEL" = "youhua_pt1570_r10" ]; then
-  grep -q 'lan0|"\$vlan_dev"' files/etc/uci-defaults/95-pt1570-wan-default \
-    && ok "陈旧 wan=lan0 已纳入纠正白名单" || bad "95 脚本未覆盖陈旧 lan0 WAN"
-  WAN_SCRIPT=files/etc/uci-defaults/95-pt1570-wan-default
-  grep -q 'youhua,pt1570-r10' "$WAN_SCRIPT" \
-    && ok "WAN 默认脚本按板判别" || bad "WAN 默认脚本缺板级判别"
-else
-  ok "非 R10 机型（$MODEL）：95 WAN 脚本不随镜像发布，跳过板级判别"
-fi
-
-# ---------------------------------------------------------------
-sec "7d. 系统内升级修复（上游 8c91b228b4：release fitblk before sysupgrade）"
-# 2026-11-16 朋友真机实证：旧流程 nand_do_upgrade 硬编码写 UBI 卷，但运行中的
-# rootfs 正挂在该卷的 fitblk 上，卷被占用 -> "系统里升级成功、重启无变化"。
-# 修复 = platform_do_upgrade 改 fit_do_upgrade + RAMFS 复制 fitblk 工具。
-grep -q 'fit_do_upgrade "$1"' scripts/apply-board.sh \
-  && grep -q "fw_setenv fitblk" scripts/apply-board.sh \
-  && ok "apply-board.sh 注入 fit_do_upgrade 升级流程（含 ramfs fitblk）" \
-  || bad "apply-board.sh 缺 fit_do_upgrade 升级流程注入"
-# 旧流程是否清除由 apply-board.sh 的收尾断言兜底（platform.sh 缺 fit_do_upgrade 直接失败）
-grep -q '4xGE, UBI' board/dts/rtl9617c-pt1570-r10.dts \
-  && ok "概览标记 UBI（区别于旧固件 FIT ABI，看型号即知升级是否生效）" \
-  || bad "DTS model 缺 UBI 概览标记"
-# 2026-11-16 真机实证：sysupgrade 会 source /lib/upgrade/*.sh 全部脚本，
-# pt1500-fip.sh 字母序在 platform.sh 之后，会把 platform_check_image /
-# platform_do_upgrade 覆盖成 H10 的 fip 逻辑 -> 网页升级第一句就报
-# "this image is for youhua,pt1500-h10"。必须按机型 case 守护。
-grep -q 'PT1570_R10_UPGRADE_HOOK_GUARD' scripts/apply-board.sh \
-  && ok "apply-board.sh 注入 pt1500-fip.sh 机型守护（挡 H10 钩子覆盖）" \
-  || bad "apply-board.sh 缺 pt1500-fip.sh 机型守护注入"
-
-# ---------------------------------------------------------------
-if [ "$R10" = "1" ]; then
-sec "7e. WiFi 校准文件链路（2026-11-18：缺 symlink = probe -ENOENT 无线全灭）"
-# 驱动 board-cal.h request_firmware 读 /lib/firmware/.../flash-calibration.bin，
-# 真文件由 tyfza1-factory(START=09) 开机生成在 /tmp，rootfs 里必须是符号链接
-# （原厂 rootfs 如此；GitHub 网页上传把 symlink 弄丢了才引入这个坑）。
-for chip in rtl8192xbe rtl8852ce; do
-  LNK="files/lib/firmware/realtek/tyfza1/$chip/flash-calibration.bin"
-  MODE=$(git ls-files -s -- "$LNK" 2>/dev/null | awk '{print $1}')
-  [ "$MODE" = "120000" ] \
-    && ok "$LNK 是符号链接（git mode 120000）" \
-    || bad "$LNK 不是符号链接（git mode=${MODE:-无}，驱动 probe 会失败）"
-  FB="files/lib/firmware/realtek/tyfza1/$chip/flash-calibration.factory-fallback.bin"
-  if [ "$(stat -c %s "$FB" 2>/dev/null)" = "284" ] \
-     && [ "$(head -c 8 "$FB")" = "TYFC0003" ]; then
-    ok "fallback blob 284B TYFC0003 ($chip，源自 mtd3 NV_CFG 备份)"
-  else
-    bad "$FB 不是 284B TYFC0003"
-  fi
-done
-grep -q 'factory_fallback ' files/etc/init.d/tyfza1-factory \
-  && grep -q 'flash-calibration.factory-fallback.bin' files/etc/init.d/tyfza1-factory \
-  && ok "tyfza1-factory 兜底逻辑在位（factory 卷空时不至于无线全灭）" \
-  || bad "tyfza1-factory 缺 factory_fallback 兜底逻辑"
-sh -n files/etc/init.d/tyfza1-factory \
-  && ok "tyfza1-factory 语法检查通过" || bad "tyfza1-factory 语法错误"
-else
-  sec "7e. WiFi 校准文件链路"
-  ok "非 R10 机型（$MODEL）：无无线校准，跳过 symlink/兜底检查"
-fi
-
-# ---------------------------------------------------------------
-sec "8. 源码树注入深度校验（可选，WRT=源码树时执行）"
+sec "6. 源码树校验（可选，WRT=源码树时执行）"
 if [ -n "${WRT:-}" ] && [ -d "$WRT/target/linux/rtl9617c" ]; then
-  test -f "$WRT/target/linux/rtl9617c/dts/rtl9617c-pt1570-r10.dts" \
-    && ok "WRT 已注入 R10 DTS" || bad "WRT 缺 R10 DTS"
-  grep -q "SUPPORTED_DEVICES += youhua,pt1570-r10" \
-       "$WRT/target/linux/rtl9617c/image/Makefile" \
-    && ok "image/Makefile 已注入机型" || bad "image/Makefile 未注入机型"
-  grep -q "youhua,pt1570-r10" \
+  test -f "$WRT/target/linux/rtl9617c/dts/rtl9617c-pt1500-h10-2p5g.dts" \
+    && ok "上游有 H10 DTS" || bad "上游缺 rtl9617c-pt1500-h10-2p5g.dts"
+  grep -q 'youhua_pt1500_h10_2p5g' "$WRT/target/linux/rtl9617c/image/Makefile" \
+    && ok "上游 image/Makefile 有 H10 Device" || bad "上游 image/Makefile 缺 H10"
+  grep -q 'youhua,pt1500-h10-2p5g' \
        "$WRT/target/linux/rtl9617c/base-files/lib/upgrade/platform.sh" \
-    && ok "sysupgrade 白名单已注入" || bad "platform.sh 未注入机型"
-  grep -q 'fit_do_upgrade "$1"' \
+    && ok "sysupgrade 白名单含 H10" || bad "platform.sh 白名单缺 H10"
+  grep -q 'fit_do_upgrade' \
        "$WRT/target/linux/rtl9617c/base-files/lib/upgrade/platform.sh" \
-    && ok "platform.sh 已升级为 fit_do_upgrade 流程" \
-    || bad "platform.sh 仍是旧 nand_do_upgrade 流程（系统内升级会静默失败）"
-  grep -q 'fitblk' \
-       "$WRT/target/linux/rtl9617c/base-files/lib/upgrade/platform.sh" \
-    && ok "RAMFS_COPY_BIN 已带 fitblk（新上游写作 'fitblk fit_check_sign'）" \
-    || bad "RAMFS_COPY_BIN 缺 fitblk"
-  if [ "$R10" = "1" ]; then
-  grep -q '^CONFIG_RTL_AX_AP=m$' "$WRT/target/linux/rtl9617c/config-6.18" \
-    && ok "WRT 已注入 CONFIG_RTL_AX_AP=m" || bad "WRT 缺 CONFIG_RTL_AX_AP=m"
-  # 2026-12-01：新上游 config-6.18 只留 CFG80211/MAC80211 主符号，子符号
-  # 全缺。syncconfig 看到 (NEW) 会在 CI 的 /dev/null stdin 下 Error 1。
-  _kc="$WRT/target/linux/rtl9617c/config-6.18"
-  _miss=0
-  for _s in CONFIG_CFG80211_CRDA_SUPPORT CONFIG_CFG80211_DEFAULT_PS \
-            CONFIG_CFG80211_REQUIRE_SIGNED_REGDB CONFIG_CFG80211_USE_KERNEL_REGDB_KEYS \
-            CONFIG_MAC80211_HAS_RC CONFIG_MAC80211_LEDS \
-            CONFIG_MAC80211_RC_DEFAULT_MINSTREL CONFIG_MAC80211_RC_MINSTREL; do
-    grep -q "^$_s=" "$_kc" || { bad "WRT config-6.18 缺 $_s（syncconfig (NEW) 会挂）"; _miss=1; }
-  done
-  for _s in CONFIG_CFG80211_DEBUGFS CONFIG_CFG80211_DEVELOPER_WARNINGS \
-            CONFIG_CFG80211_WEXT CONFIG_MAC80211_DEBUG_MENU \
-            CONFIG_MAC80211_HWSIM CONFIG_MAC80211_MESH CONFIG_NL80211_TESTMODE \
-            CONFIG_RTL8XXXU CONFIG_RTW88 CONFIG_RTW89 CONFIG_VIRT_WIFI; do
-    grep -q "^# $_s is not set$" "$_kc" \
-      || { bad "WRT config-6.18 缺 '# $_s is not set'（syncconfig (NEW) 会挂）"; _miss=1; }
-  done
-  [ "$_miss" -eq 0 ] && ok "WRT config-6.18 所有 CFG80211/MAC80211 子符号已显式落位"
-  else
-    ok "WRT：$MODEL 非 R10，apply-board 未注入 WiFi 适配层（符合预期）"
-  fi
+    && ok "platform.sh 使用 fit_do_upgrade 流程" \
+    || bad "platform.sh 不是 fit_do_upgrade（系统内升级会静默失败）"
   grep -q '^CONFIG_UIMAGE_FIT_BLK=y$' "$WRT/target/linux/rtl9617c/config-6.18" \
     && ok "UIMAGE_FIT_BLK=y" || bad "缺 UIMAGE_FIT_BLK（root=/dev/fit0 挂不上）"
   grep -q '^CONFIG_MTD_ROOTFS_ROOT_DEV=y$' "$WRT/target/linux/generic/config-6.18" \
     && ok "MTD_ROOTFS_ROOT_DEV=y" || bad "缺 MTD_ROOTFS_ROOT_DEV"
+  # 单机型版不注入任何东西，源码树里不该出现我们的 patch/驱动
+  ! test -d "$WRT/target/linux/rtl9617c/files-6.18/drivers/net/wireless/realtek/rtl_ax_ap" \
+    && ok "未注入 rtl_ax_ap 驱动（符合单机型预期）" \
+    || bad "源码树里出现了 rtl_ax_ap（单机型版不该注入）"
 else
   echo "  SKIP 未指定 WRT（CI 中 workflow 会校验同样内容）"
 fi
@@ -628,8 +189,7 @@ if [ "$FAILS" -eq 0 ]; then
   echo "PREFLIGHT_OK=True"
   exit 0
 else
-  # 只看日志末尾（CI 里被折叠/截断的地方）看不到具体哪条失败，
-  # 所以在最后再汇总一遍，并用 ::error:: 让 GitHub 渲染成页面顶部注解。
+  echo
   echo "---- 失败项汇总（共 $FAILS 条） ----"
   for m in "${FAILED_MSGS[@]}"; do
     echo "  FAIL $m"

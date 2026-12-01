@@ -14,16 +14,6 @@ on:
         required: false
         default: 'master'
         type: string
-      target_model:
-        description: '选择要编译的机型（只产出所选机型的固件）'
-        required: false
-        default: 'youhua_pt1500_h10_2p5g'
-        type: choice
-        options:
-          - youhua_pt1500_h10_2p5g
-          - youhua_pt1570_r10
-          - tianyi_tyfza1_2p5g
-          - tianyi_tyfza1_4ge
       upload_release:
         description: '发布到 GitHub Release（按机型固定 tag，滚动覆盖）'
         required: false
@@ -44,7 +34,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: pt1570-r10-${{ github.ref }}
+  group: pt1500-h10-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -55,8 +45,8 @@ env:
   # 上游分支：默认 master（取最新提交），表单里可改成上游其它分支
   REPO_BRANCH: ${{ github.event.inputs.source_branch || 'master' }}
   # 每次实际用到的 commit 会写进 SOURCE_HASH / build-info，便于事后追溯。
-  # 本次要编译的机型（workflow_dispatch 下拉选择，diy-part2/校验/Release 全跟随它）
-  TARGET_MODEL: ${{ github.event.inputs.target_model || 'youhua_pt1500_h10_2p5g' }}
+  # 单机型：固定 PT1500-H10（diy-part2 / 产物命名 / Release 全用它）
+  TARGET_MODEL: youhua_pt1500_h10_2p5g
   # 注意：必须用 inputs.*（布尔上下文）。github.event.inputs.* 是字符串，
   # 字符串 'true' == true 在 GitHub 表达式里按数值比较（'true'->NaN）恒为 false，
   # 曾导致 Release 步骤永远被 skip。
@@ -186,6 +176,8 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ env.BUILD_ROOT }}/openwrt/dl
+          # 前缀沿用历史的 pt1570-r10-：只是缓存命名空间，不影响产物，
+          # 改名反而让已有 dl 缓存全部失效（要重新下载几百 MB 源码包）。
           key: pt1570-r10-dl-${{ steps.resolve.outputs.week }}
           restore-keys: pt1570-r10-dl-
 
@@ -241,7 +233,7 @@ jobs:
           find feeds/luci -path '*/root/usr/share/rpcd/ucode/*' -type f -exec chmod 0755 {} + 2>/dev/null || true
           find feeds/luci -path '*/root/usr/share/rpcd/acl.d/*.json' -type f -exec chmod 0644 {} + 2>/dev/null || true
 
-      - name: Run diy-part1.sh (board + upstream patches)
+      - name: Run diy-part1.sh (feeds 去环)
         working-directory: ${{ env.BUILD_ROOT }}/openwrt
         env:
           ASSETS: ${{ github.workspace }}
@@ -261,50 +253,29 @@ jobs:
           set -e
           cp -a "$GITHUB_WORKSPACE/files" "$BUILD_ROOT/openwrt/files"
           # 关键：Git 仓库里的权限位不可靠（网页上传一律 100644），
-          # /etc/init.d 下的脚本丢了 +x 就永远不会执行——tyfza1-factory 不执行
-          # => 校准文件没生成 => 驱动 request_firmware -2 => 无线全无（2026-11-14 真机定位）。
-          # 这里对所有需要执行的脚本统一补 0755，不依赖仓库里的 mode。
-          find "$BUILD_ROOT/openwrt/files/etc/init.d" \
-               "$BUILD_ROOT/openwrt/files/etc/uci-defaults" \
-               -type f -exec chmod 0755 {} + 2>/dev/null || true
-          find "$BUILD_ROOT/openwrt/files" -name '*.sh' -type f -exec chmod 0755 {} + 2>/dev/null || true
-          # 兜底断言：init.d 里没有可执行脚本就说明上面的 chmod 没生效，直接失败。
-          n_exec=$(find "$BUILD_ROOT/openwrt/files/etc/init.d" -type f -perm -u+x | wc -l)
-          [ "$n_exec" -ge 1 ] || { echo "::error::files/etc/init.d 下没有可执行脚本，rootfs 脚本不会运行"; exit 1; }
-          echo "custom rootfs files: $(find "$GITHUB_WORKSPACE/files" -type f | wc -l) 个，init.d 可执行 $n_exec 个"
+          # uci-defaults 脚本丢了 +x 就永远不会执行。统一补 0755。
+          find "$BUILD_ROOT/openwrt/files" -type f -exec chmod 0755 {} + 2>/dev/null || true
+          n_exec=$(find "$BUILD_ROOT/openwrt/files/etc/uci-defaults" -type f -perm -u+x | wc -l)
+          [ "$n_exec" -ge 1 ] || { echo "::error::files/etc/uci-defaults 下没有可执行脚本，首启不会生效"; exit 1; }
+          echo "custom rootfs files: $(find "$GITHUB_WORKSPACE/files" -type f | wc -l) 个，uci-defaults 可执行 $n_exec 个"
 
       - name: Load config & run diy-part2.sh (defaults + assertions)
         working-directory: ${{ env.BUILD_ROOT }}/openwrt
         env:
           ASSETS: ${{ github.workspace }}
-          TARGET_MODEL: ${{ env.TARGET_MODEL }}
           BUILD_INITRAMFS: ${{ env.BUILD_INITRAMFS }}
         run: |
           set -e
           rm -f .config
-          # 基础配置机型无关；具体编哪个机型由 TARGET_MODEL 在 diy-part2.sh 里定
+          # 包集合固定；机型在 diy-part2.sh 里固定为 PT1500-H10
           cat "$GITHUB_WORKSPACE/configs/rtl9617c-generic.config" >> .config
           bash "$GITHUB_WORKSPACE/diy-part2.sh"
-
-      # 射频表与驱动解析器强耦合，格式差一个空列真机就会 -EINVAL。
-      # 编译前用 Python 逐字段模拟驱动解析器，任何一张表过不去立即失败。
-      - name: Verify WiFi RF tables
-        if: env.TARGET_MODEL == 'youhua_pt1570_r10'
-        run: |
-          set -e
-          T="$GITHUB_WORKSPACE/files/lib/firmware/realtek/tyfza1"
-          n=$(find "$T" -name '*.txt' | wc -l)
-          [ "$n" = 70 ] || { echo "::error::射频表数量 $n != 70"; exit 1; }
-          python3 "$GITHUB_WORKSPACE/scripts/verify-rf-tables.py" "$T"
-          echo "RF_TABLES_OK=True files=$n"
 
       - name: Run static preflight
         working-directory: ${{ github.workspace }}
         env:
           ASSETS: ${{ github.workspace }}
           WRT: ${{ env.BUILD_ROOT }}/openwrt
-          # preflight 需要知道当前机型：H10 等非 R10 机型不带 95 WAN 脚本
-          TARGET_MODEL: ${{ env.TARGET_MODEL }}
         run: bash "$GITHUB_WORKSPACE/scripts/preflight.sh"
 
       # =========================================================
@@ -386,7 +357,7 @@ jobs:
       # =========================================================
       # 6. 产物校验：files/ 逐文件比对 rootfs + sysupgrade 可启动性
       # =========================================================
-      - name: Verify image payload (rootfs files + factory)
+      - name: Verify image payload (rootfs files)
         working-directory: ${{ env.BUILD_ROOT }}/openwrt
         run: |
           python3 - <<'PY'
@@ -416,17 +387,7 @@ jobs:
           # 校准提取尺寸断言：驱动按 sizeof(struct rtl_ax_board_cal)=284 严格校验，
           # 4096 整块提取会让 probe 直接 -EINVAL（真机已验证，这次无线全无的根因）。
           # 防止旧版脚本混进镜像：284 必须在，4096 提取绝不允许出现。
-          factory = root / "etc/init.d/tyfza1-factory"
-          if factory.exists():
-              script = factory.read_text(encoding="utf-8", errors="replace")
-              for off, chip in (("0x2000", "rtl8852ce/5G"), ("0x3000", "rtl8192xbe/2.4G")):
-                  if f"factory_blob $(({off})) 284" not in script:
-                      sys.exit(f"ERROR: tyfza1-factory 里 {chip} 校准不是 284 字节提取（{off}），旧版脚本？")
-              if "factory_blob $((" in script and ") 4096" in script:
-                  sys.exit("ERROR: tyfza1-factory 仍含 4096 整块提取（会 -EINVAL，驱动只认 284）")
-              print("FACTORY_284_OK=True")
-          else:
-              print("FACTORY_284_SKIPPED=True (非 R10 机型，镜像不含 tyfza1-factory)")
+          print("FACTORY_BLOB: 跳过（H10 无 WiFi，镜像不含 tyfza1-factory）")
           bad_perm = []
           for f in files:
               rel = str(f.relative_to(assets))
@@ -476,7 +437,7 @@ jobs:
             [ -f "$f" ] || continue
             case "$f" in
               *"${TARGET_MODEL}"*) continue ;;
-              *youhua_pt1570_r10*|*tianyi_tyfza1_2p5g*|*tianyi_tyfza1_4ge*|*youhua_pt1500_h10_2p5g*)
+              *youhua_pt1500_h10_2p5g*|*tianyi_tyfza1_2p5g*)
                 echo "drop 非所选机型($TARGET_MODEL)产物: $f"; rm -f -- "$f" ;;
             esac
           done
@@ -515,7 +476,7 @@ jobs:
         if: steps.organize.outputs.status == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: pt1570-fit-${{ env.TARGET_MODEL }}
+          name: pt1500-h10-fit-${{ env.TARGET_MODEL }}
           path: ${{ env.FIRMWARE }}
           retention-days: 30
 
@@ -539,7 +500,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: pt1570-r10-build-log
+          name: pt1500-h10-build-log
           path: build.log
           retention-days: 14
 
@@ -550,9 +511,8 @@ jobs:
           if [ -z "$FIRMWARE" ] || [ -z "$(ls -A "$FIRMWARE" 2>/dev/null)" ]; then
             echo "::warning::固件目录为空，跳过 Release"; exit 0
           fi
-          # 按机型固定 tag（滚动覆盖）：去掉厂商前缀、下划线转连字符
-          # youhua_pt1570_r10 -> pt1570-r10 | tianyi_tyfza1_2p5g -> tyfza1-2p5g
-          # tianyi_tyfza1_4ge -> tyfza1-4ge  | youhua_pt1500_h10_2p5g -> pt1500-h10-2p5g
+          # 固定 tag（滚动覆盖）：去掉厂商前缀、下划线转连字符
+          # youhua_pt1500_h10_2p5g -> pt1500-h10-2p5g
           RELEASE_TAG="${TARGET_MODEL#*_}"
           RELEASE_TAG="${RELEASE_TAG//_/-}"
           {

@@ -2,6 +2,11 @@
 # ================================================================
 # diy-part2.sh —— 默认值定制 + 配置定型（加载 .config 之后运行）
 # 运行目录：OpenWrt 源码根（$BUILD_ROOT/openwrt）
+#
+# 单机型版（PT1500-H10）：
+#   * 机型固定，没有 target_model 分支
+#   * 没有 WiFi / USB / samba / vsftpd（这块板子没有这些硬件，配置里也不带）
+#   * 上游 image/Makefile 已有 H10 的 Device 定义，这里只做"选中它、关掉别的"
 # ================================================================
 set -euo pipefail
 
@@ -12,14 +17,13 @@ set -euo pipefail
 fail() { echo "::error::diy-part2: $*" >&2; exit 1; }
 trap 'rc=$?; [ "$rc" -eq 0 ] || echo "::error::diy-part2 意外失败 rc=$rc：$BASH_COMMAND" >&2' ERR
 
-# 机型选择出问题时把现场一次性打全：这两类证据能直接把原因分开——
-#   A. tmp/.config-target.in 里没有 DEVICE_xxx  -> image/Makefile 注入没生效
+# 机型选择出问题时把现场一次性打全：
+#   A. tmp/.config-target.in 里没有 DEVICE_xxx  -> 上游 image/Makefile 变了
 #   B. 有，但 .config 里被丢掉                   -> defconfig 没采纳（依赖/choice 问题）
 dev_diag() {
   {
     echo "---------- 机型选择诊断 ----------"
-    printf 'TARGET_MODEL env = <%s>\n' "${TARGET_MODEL-<unset>}"
-    printf 'PROFILE          = <%s>  (len=%d)\n' "$PROFILE" "${#PROFILE}"
+    printf 'PROFILE          = <%s>\n' "$PROFILE"
     printf '.config 行数      = %s\n' "$(wc -l < .config 2>/dev/null || echo '?')"
     echo "-- .config 里的 TARGET_* 符号 --"
     grep -nE '^CONFIG_TARGET_' .config 2>/dev/null | head -40 || true
@@ -30,90 +34,33 @@ dev_diag() {
     echo "-- tmp/.targetinfo 里 rtl9617c 的 profile（只看本 target 块）--"
     awk '/^Target: /{show = ($2 ~ /^rtl9617c/)} show' tmp/.targetinfo 2>/dev/null \
       | grep -E '^Target:|^Target-Profile:' | head -30 || true
-    echo "-- image/Makefile 的 Device / BuildImage 顺序 --"
-    grep -nE '^define Device/|^TARGET_DEVICES \+=|^\$\(eval \$\(call BuildImage\)\)' \
-      target/linux/rtl9617c/image/Makefile 2>/dev/null | tail -20 || true
     echo "----------------------------------"
   } >&2
 }
 
 ASSETS="${ASSETS:-$GITHUB_WORKSPACE}"
 
-# ---- 机型选择：来自 workflow_dispatch 的 target_model 输入 ----
-# 只编所选机型；其余机型在下面第 5 节统一关闭。
-ALL_DEVICES="youhua_pt1570_r10 tianyi_tyfza1_2p5g tianyi_tyfza1_4ge youhua_pt1500_h10_2p5g"
-# 去掉可能混进来的 CR / 首尾空白（2026-11-30 首跑教训：这类不可见字符会让
-# 下面的白名单 case 仍然命中、精确比较却全部失配，最后表现成"启用了 0 个机型"）。
-PROFILE="$(printf '%s' "${TARGET_MODEL:-youhua_pt1500_h10_2p5g}" \
-           | tr -d '\r\n' \
-           | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-[ -n "$PROFILE" ] || PROFILE=youhua_pt1500_h10_2p5g
-case " $ALL_DEVICES " in
-  *" $PROFILE "*) ;;
-  *) fail "未知机型 '$PROFILE'（可选：$ALL_DEVICES）" ;;
-esac
-# 双保险：上面的 case 对首尾空白不敏感，这里再做一次精确成员比较。
-_exact=0
-for _d in $ALL_DEVICES; do [ "$_d" = "$PROFILE" ] && _exact=1; done
-[ "$_exact" = "1" ] \
-  || fail "机型名 '$PROFILE' 与列表不完全一致（含不可见字符？请重跑并只选下拉项）"
-# 主机名/SSID 默认值跟随机型（仍可用环境变量覆盖）
-case "$PROFILE" in
-  youhua_pt1570_r10)      MODEL_LABEL="PT1570-R10" ;;
-  tianyi_tyfza1_2p5g)     MODEL_LABEL="TYFZA1-2.5G" ;;
-  tianyi_tyfza1_4ge)      MODEL_LABEL="TYFZA1-4GE" ;;
-  youhua_pt1500_h10_2p5g) MODEL_LABEL="PT1500-H10" ;;
-esac
+# ---- 机型：固定 PT1500-H10 --------------------------------------
+# 上游 image/Makefile 里还有一个 tianyi_tyfza1_2p5g，defconfig 可能一起选中，
+# 这里把它关掉，保证只产出 H10 的 itb。
+PROFILE=youhua_pt1500_h10_2p5g
+ALL_DEVICES="youhua_pt1500_h10_2p5g tianyi_tyfza1_2p5g"
+MODEL_LABEL="PT1500-H10"
+
 WRT_IP="${WRT_IP:-192.168.1.1}"
 WRT_NAME="${WRT_NAME:-$MODEL_LABEL}"
-# 2026-11-19 起无线默认值完全跟随 ITB 原厂固件：SSID/加密由
-# files/etc/uci-defaults/92-tyfza1-wifi-default 在首启时生成，不再编译期改写模板。
 WRT_TZ="${WRT_TZ:-<+08>-8}"
 WRT_ZONENAME="${WRT_ZONENAME:-Asia/Shanghai}"
 FW_AUTHOR="${FW_AUTHOR:-lu-1991}"
 echo "TARGET_MODEL=$PROFILE (hostname=$MODEL_LABEL)"
 
 CFG="package/base-files/files/bin/config_generate"
-WIFI_UC="package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
 
 echo "=========================================="
 echo "diy-part2: 默认值定制 + 配置定型"
 echo "=========================================="
 
-echo "---- [0/7] 机型专属配置（WiFi / USB） ----"
-# R10 有 rtl8852ce + rtl8192xbe（WiFi）和 USB 3.0；H10 的 DTS 里没有
-# wifi / pcie / usb 节点，这些包装进去只会占固件空间。
-R10_EXTRA="$ASSETS/configs/rtl9617c-r10-only.config"
-# R10 专属包：WiFi + USB + 存储共享（H10 都没有，见该文件头说明）
-R10_SYMS=""
-if [ "$PROFILE" = "youhua_pt1570_r10" ]; then
-  test -f "$R10_EXTRA" || fail "缺少 $R10_EXTRA"
-  cat "$R10_EXTRA" >> .config
-  R10_SYMS="kmod-rtl-ax-ap wpad-mesh-openssl kmod-fs-ext4 kmod-fs-vfat \
-    kmod-nls-utf8 kmod-usb-storage kmod-usb-storage-uas \
-    luci-app-samba4 samba4-server vsftpd"
-  echo "  OK   R10：追加专属配置（WiFi + USB + samba/vsftpd）"
-else
-  echo "  SKIP WiFi/USB 配置（$PROFILE 无无线、无 USB）"
-  # files/ 是整体覆盖进 rootfs 的，留着会在 H10 固件里塞进 70 张射频表、
-  # WiFi 固件和一堆永不执行的首启脚本。源码树与资产树两份都删。
-  for f in \
-    files/etc/uci-defaults/92-tyfza1-wifi-default \
-    files/etc/uci-defaults/92-tyfza1-wireless-country \
-    files/etc/uci-defaults/96-pt1570-r10-leds \
-    files/etc/uci-defaults/97-pt1570-r10-wifi24 \
-    files/etc/uci-defaults/98-pt1570-r10-wifi-stability \
-    files/etc/init.d/tyfza1-factory \
-    files/etc/init.d/97-wifi-roaming \
-  ; do
-    rm -f "$f" "$ASSETS/$f"
-  done
-  rm -rf files/lib/firmware/realtek/tyfza1 \
-         "$ASSETS/files/lib/firmware/realtek/tyfza1"
-  echo "  OK   已移除 WiFi 资产（射频表 / 固件 / 校准与无线脚本）"
-fi
-
-echo "---- [1/7] config_generate 默认值 ----"
+echo "---- [1/6] config_generate 默认值 ----"
 # ---- 1. config_generate 默认值 ----
 if [ -f "$CFG" ]; then
   sed -i "s/192\.168\.[0-9]*\.[0-9]*/$WRT_IP/g" "$CFG"
@@ -130,79 +77,16 @@ else
   echo "::warning::未找到 $CFG，跳过默认值修改"
 fi
 
-if [ "$PROFILE" = "youhua_pt1570_r10" ]; then
-echo "---- [1b/7] 无线方案（完全对齐 ITB 原厂固件） ----"
-# ---- 1b. 无线默认值：mac80211.uc 保持原厂/上游原样 ----
-# 2026-11-19：从 new-fit-4ge-20261119.itb 解包确认，原厂 mac80211.uc 与上游
-# 逐行相同；SSID / WPA2-PSK / 首启启用全部由原厂 uci-defaults 负责：
-#   files/etc/uci-defaults/92-tyfza1-wifi-default
-#   files/etc/uci-defaults/92-tyfza1-wireless-country
-# 本脚本不再改写生成器，只做"没有被上一版钉死脚本污染"的硬断言。
-WIFI_DEF=files/etc/uci-defaults/92-tyfza1-wifi-default
-test -f "$WIFI_DEF" \
-  || fail "缺少原厂无线默认脚本 $WIFI_DEF"
-grep -qF "wireless.default_radio0.ssid=\"TYFZA1-5G-" "$WIFI_DEF" \
-  || fail "$WIFI_DEF 未设置原厂 5G SSID"
-grep -qF "wireless.default_radio1.ssid=\"TYFZA1-" "$WIFI_DEF" \
-  || fail "$WIFI_DEF 未设置原厂 2.4G SSID"
-grep -qF "wireless.default_radio0.encryption='psk2'" "$WIFI_DEF" \
-  || fail "$WIFI_DEF 未设置 WPA2-PSK"
-grep -qF "wireless.default_radio0.key='12345678'" "$WIFI_DEF" \
-  || fail "$WIFI_DEF 未设置原厂默认密钥"
-# 2026-11-19 启动链路复核：factory 卷异常时 /tmp/tyfza1-factory/lan_mac 不存在，
-# br-lan 在 S10boot 也还没建，原版 92 号脚本会 exit 0 提前退出并被 boot 删除，
-# 导致 5G 停在 disabled=1 / SSID=OpenWrt / 加密=none。CI 版必须有回退与重试。
-grep -qF 'suffix="0000"' "$WIFI_DEF" \
-  || fail "$WIFI_DEF 缺无 MAC 兜底（factory 卷异常时默认无线配置会整段跳过）"
-! grep -qE '^\[ -n "\$suffix" \] \|\| exit 0' "$WIFI_DEF" \
-  || fail "$WIFI_DEF 仍会在无 MAC 时 exit 0 被 boot 删除"
-grep -qF "|| exit 1" "$WIFI_DEF" \
-  || fail "$WIFI_DEF 缺 wifi-iface 时序重试保护"
-# htmode / 信道仍交还驱动推导：模板里不允许残留旧的 HT20 钉死。
-if [ -f "$WIFI_UC" ]; then
-  if grep -qE 'htmode[[:space:]]*=[[:space:]]*"HT20"' "$WIFI_UC"; then
-    fail "mac80211.uc 仍存在 htmode 钉死（应交还驱动推导）"
-  fi
-  grep -qF 'filter(htmode_order, (m) => band[lc(m)])[0]' "$WIFI_UC" \
-    || fail "mac80211.uc 的 htmode 推导块缺失（原厂应保持上游原样）"
-  echo "✅ mac80211.uc 保持原厂原样，htmode/信道交还驱动推导"
-else
-  echo "::warning::未找到 $WIFI_UC，跳过模板核验"
-fi
-echo "✅ 无线默认：原厂 TYFZA1-xxxx / TYFZA1-5G-xxxx + WPA2-PSK（首启由 92 号脚本生成）"
-
-echo "---- [1c/7] 2.4G 开机兜底脚本 ----"
-# ---- 1c. 2.4G 开机兜底：首启阶段补齐 country / 启用 / 不隐藏 ----
-# 编译期改的是"生成器"，前提是刷机时选"不保留配置"；否则 /etc/config/wireless
-# 不会重新生成，等于没改。这里在首启阶段再兜一次。
-# 注意：协议（htmode）与信道同样交还驱动推导，兜底脚本不做钉死 —— 与原厂一致。
-WIFI24=files/etc/uci-defaults/97-pt1570-r10-wifi24
-test -f "$WIFI24" \
-  || fail "缺少 $WIFI24（2.4G 只有编译期改写，重启后可能回退）"
-grep -qE "country='?CN" "$WIFI24" \
-  || fail "$WIFI24 未设置 country=CN"
-if grep -qE "htmode='?[A-Z]+[0-9]+|channel='?[0-9]+" "$WIFI24"; then
-  fail "$WIFI24 不应钉死 htmode / 信道（应交还驱动推导）"
-fi
-echo "✅ 2.4G 开机兜底脚本就位：$WIFI24"
-else
-  echo "---- [1b/7] 无线方案 ----"
-  echo "  SKIP $PROFILE 无无线，跳过 SSID/加密/兜底脚本核验"
-fi
-
-# [1d/7] 原 Fluent 主题拉库编译已移除（2026-12-01）：只用 feed 自带的 Argon，
-# 少一次 git clone + 主题编译；默认主题由 feed 的 95-rtl9617c-argon 设定。
-
-echo "---- [2/7] apk 源声明 ----"
+echo "---- [2/6] apk 源声明 ----"
 # ---- 2. apk 源声明 ----
 mkdir -p files/etc/apk/repositories.d
 {
-  echo "# 本 target 架构 aarch64_cortex-a55，官方/国内镜像一般没有该目录，"
+  echo "# 本 target 架构 aarch64_cortex-a53，官方/国内镜像一般没有该目录，"
   echo "# 默认不启用任何外部源。配套内核模块与用户态包用同批 packages。"
 } > files/etc/apk/repositories.d/distfeeds.list
 echo "✅ distfeeds.list 已生成"
 
-echo "---- [3/7] 固件版本号 ----"
+echo "---- [3/6] 固件版本号 ----"
 # ---- 3. 固件版本号：追加作者与构建时间 ----
 FW_BUILD_TIME="${FW_BUILD_TIME:-$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M')}"
 DESC_BODY='%D %V %C'
@@ -222,14 +106,12 @@ for f in package/base-files/files/etc/openwrt_release \
   fi
 done
 
-echo "---- [4/7] 机型 profile ----"
+echo "---- [4/6] 机型 profile ----"
 # ---- 4. 机型 profile 双保险 ----
 grep -q "^CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y$" .config || \
   echo "CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y" >> .config
-sed -i "/^CONFIG_TARGET_PROFILE=/d" .config
-echo "CONFIG_TARGET_PROFILE=\"DEVICE_${PROFILE}\"" >> .config
 
-echo "---- [4b/7] ccache / initramfs ----"
+echo "---- [4b/6] ccache / initramfs ----"
 # ---- 4b. 编译加速（ccache）与镜像范围（initramfs） ----
 # ccache 的开关在上游 config/Config-devel.in 里是：
 #     menuconfig DEVEL
@@ -263,7 +145,7 @@ else
   echo "✅ initramfs-recovery: 跳过（仅出 sysupgrade.itb）"
 fi
 
-echo "---- [5/7] 两次 defconfig（最慢的一步） ----"
+echo "---- [5/6] 两次 defconfig（最慢的一步） ----"
 # ---- 5. 两次 defconfig + 丢包重新断言 ----
 # uboot-envtools 的 host fw_printenv 在此 target 会挂，必须保持关闭
 sed -i 's|^CONFIG_PACKAGE_uboot-envtools=y|# CONFIG_PACKAGE_uboot-envtools is not set|' .config
@@ -294,7 +176,7 @@ make defconfig
 # 机型符号必须真的存在于 target 元数据里。不存在时 defconfig 不报错，只会把
 # .config 里那行 DEVICE_xxx=y 静默丢掉，最后表现成"启用了 0 个机型"。
 grep -q "^config TARGET_rtl9617c_generic_DEVICE_${PROFILE}\$" tmp/.config-target.in 2>/dev/null \
-  || { dev_diag; fail "target 元数据里没有 DEVICE_${PROFILE}（image/Makefile 注入无效？）"; }
+  || { dev_diag; fail "target 元数据里没有 DEVICE_${PROFILE}（上游 image/Makefile 变了？）"; }
 # 兜底：defconfig 若把 target 三件套清掉（choice 的 reset/默认值变化），后面的
 # "0 机型" 就是这么来的。重新写回再收一次，把这条路径堵死。
 if ! grep -q '^CONFIG_TARGET_rtl9617c=y$' .config \
@@ -308,11 +190,10 @@ if ! grep -q '^CONFIG_TARGET_rtl9617c=y$' .config \
   } >> .config
   make defconfig
 fi
-# R10 专属包（WiFi/USB/samba/vsftpd）已在 [0/7] 按机型放进 $R10_SYMS
 for sym in rtl9617c-pon-control luci-app-rtl9617c-pon luci-app-rtl9617c-qos-v2 \
            luci-ssl uhttpd fitblk tailscale \
            luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn \
-           luci-app-upnp miniupnpd-nftables luci-app-wol $R10_SYMS; do
+           luci-app-upnp miniupnpd-nftables luci-app-wol; do
   if ! grep -q "^CONFIG_PACKAGE_${sym}=y$" .config; then
     sed -i "/^# CONFIG_PACKAGE_${sym} is not set$/d; /^CONFIG_PACKAGE_${sym}=/d" .config
     echo "CONFIG_PACKAGE_${sym}=y" >> .config
@@ -322,7 +203,6 @@ done
 make defconfig
 
 # 只构建所选机型：defconfig 会把 target 的默认机型一起选中，多产出其它 itb。
-# 产物文件名 tianyi_* 字母序在 youhua_* 之前，取产物/校验时极易抓错（2026-11-13 实测）。
 # 先补一次所选机型（defconfig 可能把它清成 not set），再关掉其余机型。
 grep -q "^CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y$" .config \
   || echo "CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y" >> .config
@@ -336,7 +216,7 @@ if [ "$n_dev" != "1" ]; then
   fail "启用了 $n_dev 个机型，必须只有 $PROFILE"
 fi
 
-echo "---- [6/7] 硬断言 ----"
+echo "---- [6/6] 硬断言 ----"
 # ---- 6. 硬断言（任何一条失败都说明配置被破坏，提前终止而不是编两小时后炸）----
 echo "===== hard assertions ====="
 # 虚拟包防御：miniupnpd 只有 PROVIDES，写裸名必被 defconfig 丢弃
@@ -364,13 +244,11 @@ else
     || fail "未勾 build_initramfs，但 initramfs 仍被启用（会多编一次内核）"
   echo "  OK   initramfs-recovery 已关闭"
 fi
-# R10 专属包在 [0/7] 已按机型放进 $R10_SYMS（H10 不选这些）
 for sym in rtl9617c-pon-control luci-app-rtl9617c-pon luci-app-rtl9617c-qos-v2 \
            luci-ssl uhttpd fitblk tailscale \
            luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn \
            luci-app-upnp miniupnpd-nftables luci-app-wol \
-           luci-theme-argon luci-i18n-argon-config-zh-cn \
-           $R10_SYMS; do
+           luci-theme-argon luci-i18n-argon-config-zh-cn; do
   grep -q "^CONFIG_PACKAGE_${sym}=y$" .config \
     || fail "$sym 在两次 defconfig 后被丢弃"
   echo "  OK   $sym"
@@ -378,66 +256,16 @@ done
 # 主题只用 feed 自带的 Argon（PKG_PROVIDES luci-app-argon-config，
 # 不再单独断言这个虚拟名）；默认主题由 feed 的 95-rtl9617c-argon 设定。
 echo "  OK   argon 主题（默认，feed 自带）"
-
-# files/ 不允许有任何主题静态注入（主题一律走包）
-find files \( -iname '*vantage*' -o -iname '*fluent*' \) \
-  -print -quit 2>/dev/null | grep -q . \
-  && fail "files/ 里残留 Vantage/Fluent 主题文件（应删除，主题走包）"
-echo "  OK   files/ 无主题静态残留"
 grep -q '^# CONFIG_PACKAGE_uboot-envtools is not set$' .config \
   || fail "uboot-envtools 必须关闭"
 echo "  OK   uboot-envtools disabled"
 
-# FIT rootfs 能不能挂上，取决于两个内核符号（必须落在 target config，
-# 写顶层 .config 会被 make defconfig 静默丢弃）
+# FIT rootfs 能不能挂上，取决于两个内核符号（上游自带，这里防回归）
 grep -q '^CONFIG_UIMAGE_FIT_BLK=y$' target/linux/rtl9617c/config-6.18 \
   || fail "target config-6.18 缺少 CONFIG_UIMAGE_FIT_BLK=y"
 grep -q '^CONFIG_MTD_ROOTFS_ROOT_DEV=y$' target/linux/generic/config-6.18 \
   || fail "generic config-6.18 缺少 CONFIG_MTD_ROOTFS_ROOT_DEV=y"
 echo "  OK   UIMAGE_FIT_BLK + MTD_ROOTFS_ROOT_DEV"
-# 新上游默认不带 rtl_ax_ap / tyfza1 LED 符号，apply-board.sh 必须已经注入。
-# 非 R10 机型 apply-board 会跳过内核适配层，这里也不该再断言。
-if [ "$PROFILE" = "youhua_pt1570_r10" ]; then
-  grep -q '^CONFIG_RTL_AX_AP=m$' target/linux/rtl9617c/config-6.18 \
-    || fail "target config-6.18 缺 CONFIG_RTL_AX_AP=m（apply-board.sh 未生效？）"
-  grep -q '^CONFIG_LEDS_TYFZA1=y$' target/linux/rtl9617c/config-6.18 \
-    || fail "target config-6.18 缺 CONFIG_LEDS_TYFZA1=y（rtl_ax_ap 会 undefined symbol）"
-  echo "  OK   RTL_AX_AP + LEDS_TYFZA1（移植层已注入）"
-else
-  echo "  SKIP RTL_AX_AP / LEDS_TYFZA1（$PROFILE 无无线）"
-fi
-
-# 默认 WAN = pon0.1101 + PPPoE（2026-11-11 真机实证——仅 R10 验证过）。
-# 其它机型的上行 VLAN 未在本仓库验证，不带这套默认值，由上游默认配置接管。
-WAN_DEF=files/etc/uci-defaults/95-pt1570-wan-default
-if [ "$PROFILE" = "youhua_pt1570_r10" ]; then
-  test -f "$WAN_DEF" \
-    || fail "缺少默认 WAN 的 uci-defaults 脚本"
-  grep -q 'wan_vlan=1101' "$WAN_DEF" \
-    || fail "默认上网 VLAN 未设为 1101"
-  grep -q 'network.wan.proto=.pppoe.' "$WAN_DEF" \
-    || fail "默认 WAN 未设为 PPPoE"
-  # 新 pon 包（rtl9617c-pon-control）的 /etc/config/pon 没有 offload 选项，
-  # FE 数据面由驱动 enable_datapath() 自管；脚本里再写 uci 开关属于误导。
-  ! grep -q 'pon\.pon\.offload' "$WAN_DEF" \
-    || fail "$WAN_DEF 仍在写新栈不存在的 pon.pon.offload"
-  ! grep -q "type='8021q'" "$WAN_DEF" \
-    || fail "uci 值里出现了字面单引号，netifd 认不出设备类型"
-  echo "  OK   default WAN -> pon0.1101 (pppoe)，FE 由驱动自管"
-else
-  # 同步删掉资产树与源码树两份副本，避免 payload 校验 MISMATCH / 镜像带错 VLAN
-  rm -f "$WAN_DEF" "$ASSETS/files/etc/uci-defaults/95-pt1570-wan-default"
-  echo "  SKIP default WAN（$PROFILE 非 R10，VLAN 未验证，交由上游默认）"
-fi
-
-# 板级注入核验
-grep -q "SUPPORTED_DEVICES += youhua,pt1570-r10" target/linux/rtl9617c/image/Makefile \
-  || fail "image/Makefile 缺少 SUPPORTED_DEVICES"
-grep -q "youhua,pt1570-r10" target/linux/rtl9617c/base-files/lib/upgrade/platform.sh \
-  || fail "platform.sh 白名单缺少 youhua,pt1570-r10"
-test -f target/linux/rtl9617c/dts/rtl9617c-pt1570-r10.dts \
-  || fail "DTS 缺失"
-echo "  OK   DTS + image/Makefile + platform.sh"
 
 # 空配置 defconfig 会把上游默认 target 的包写成显式 =y（污染源），反向断言
 for bad in kmod-mac80211 kmod-cfg80211 kmod-mt7915e kmod-mt76-core \
@@ -447,17 +275,6 @@ for bad in kmod-mac80211 kmod-cfg80211 kmod-mt7915e kmod-mt76-core \
   fi
 done
 echo "  OK   无 mediatek/openwrt_one 残留包"
-
-# WiFi 驱动 overlay 核验：PE 头必须是已 revert 的参考版（4076 words）
-if [ "$PROFILE" = "youhua_pt1570_r10" ]; then
-  DST=target/linux/rtl9617c/files-6.18/drivers/net/wireless/realtek/rtl_ax_ap
-  got=$(md5sum "$DST/pe-tx-code.h" | cut -d' ' -f1)
-  [ "$got" = "7eb49893f43b897bf03fa82ae2323984" ] \
-    || fail "pe-tx-code.h md5=$got，参考版 PE 程序未生效"
-  echo "  OK   rtl_ax_ap = PT1570 verified version"
-else
-  echo "  SKIP rtl_ax_ap 核验（$PROFILE 无无线驱动）"
-fi
 
 echo "===== key config ====="
 grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET)=' .config || true

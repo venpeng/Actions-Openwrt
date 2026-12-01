@@ -3,34 +3,27 @@
 # diy-part1.sh —— 源码树定制（feeds 安装之后、加载 .config 之前）
 # 运行目录：OpenWrt 源码根（$BUILD_ROOT/openwrt）
 #
-# diy-part1 = 往源码树里"注入"，diy-part2 = 对 .config "定型"。
-#
-# 本脚本做三件事（全部幂等，重复执行安全）：
-#   1) 注入 PT1570-R10 板级支持（DTS + image/Makefile + sysupgrade 白名单）
-#   2) 把 rtl_ax_ap 驱动整套替换为已真机验证的 PT1570 版本
-#      （PE IRAM revert；含 pe-tx-code.h，md5 校验在 overlay 脚本内）
-#      ⚠️ 因此 workflow 不再需要 "Build PE firmware" 现场编译步骤——
-#         那一步编出的正是已知坏版 PE 头文件，会被这里直接覆盖。
-#   3) 修补上游（fitblk 64MiB 上限；新树无 tyfza1-factory，权威副本由 files/ 注入）
-#      + 注入 rtl_ax_ap 所需内核适配层（Kconfig patch / tyfza1 LED / modules.mk）
+# 单机型版（PT1500-H10）：上游对这块板子的支持是完整的
+#   target/linux/rtl9617c/image/Makefile  有 youhua_pt1500_h10_2p5g
+#   target/linux/rtl9617c/dts/            有 rtl9617c-pt1500-h10-2p5g.dts
+#   base-files/lib/upgrade/platform.sh    有 youhua,pt1500-h10-2p5g
+#   base-files/etc/board.d/{01_leds,02_network} 有 H10 case
+# 所以这里不再注入任何 DTS / Device / 驱动 / 内核 patch，
+# 只处理 feeds 里两个会让 make defconfig 失败的递归依赖。
 # ================================================================
 set -euo pipefail
 
-ASSETS="${ASSETS:-$GITHUB_WORKSPACE}"
 WRT="${WRT:-$PWD}"
-BOARD="r10"          # R10-only，固定值
-DTS_STATUS="${DTS_STATUS:-verified}"
 
 echo "=========================================="
-echo "diy-part1: 注入 PT1570-R10 板级支持"
-echo "  assets = $ASSETS"
-echo "  wrt    = $WRT"
+echo "diy-part1: feeds 去环（PT1500-H10 单机型，无板级注入）"
+echo "  wrt = $WRT"
 echo "=========================================="
 
 test -f "$WRT/package/base-files/files/bin/config_generate" \
   || { echo "ERROR: $WRT 不是 OpenWrt 源码根" >&2; exit 1; }
 
-# ---- 0. Kconfig 去环：就地修补 Config.in，绝不删文件 ----
+# ---- Kconfig 去环：就地修补 Config.in，绝不删文件 ----
 # 新上游 feeds 有两处与本机型无关、却会让 make defconfig 失败的递归依赖：
 #   video/qt5base: choice(depends on PACKAGE_qt5base-gui)
 #                  <- PACKAGE_qt5base-gui depends on BUILD_qt5base-gui_OPENGL_OPENGLES2
@@ -111,20 +104,5 @@ if root.is_dir():
             report('已去环（幂等跳过）', p)
 PY
 echo "feeds 去环完成：Config.in 全部保留（避免 source glob failed）"
-
-# ---- 1. 板级支持 ----
-PT1570_BOARD="$BOARD" ASSETS="$ASSETS" WRT="$WRT" DTS_STATUS="$DTS_STATUS" \
-  bash "$ASSETS/scripts/apply-board.sh"
-
-# ---- 2. WiFi 驱动 overlay（R10 专属；必须在任何 make 之前）----
-# H10 的 DTS 没有 wifi / pcie 节点，注入驱动只会让内核白编一遍。
-if [ "${TARGET_MODEL:-youhua_pt1570_r10}" = "youhua_pt1570_r10" ]; then
-  ASSETS="$ASSETS" WRT="$WRT" bash "$ASSETS/scripts/overlay-wifi-driver.sh"
-else
-  echo "SKIP WiFi 驱动 overlay（$TARGET_MODEL 无无线）"
-fi
-
-# ---- 3. 上游包内修补（factory 校准提取 284 字节）----
-ASSETS="$ASSETS" WRT="$WRT" bash "$ASSETS/scripts/patch-upstream.sh"
 
 echo "🎉 diy-part1.sh 完成"
