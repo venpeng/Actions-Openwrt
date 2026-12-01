@@ -5,15 +5,15 @@
 > **本分支来源**：上游 CI 工程 [`lu-1991/PT1570-R10-CI`](https://github.com/lu-1991/PT1570-R10-CI)
 > （2026-12-01 原样合入本仓库 `pt1500-h10` 分支，保留其完整提交历史）。
 > README 与脚本中的机型命名沿用上游；本机实际机型是 **友华 PT1500-H10**，
-> 编译时在 Run workflow 里选 `target_model=youhua_pt1500_h10_2p5g`（见 §2）。
+> `target_model` 默认值已设为 `youhua_pt1500_h10_2p5g`（见 §2）。
 > 源码基座（另属上游）见 §11。
 
 采用 P3TERX `Actions-OpenWrt` 的"定制层"思路：**本仓库不存 OpenWrt 源码**，只放板级
 支持、驱动 overlay、rootfs 默认值和防回归断言；GitHub Actions 在 runner 上克隆上游源码、
 注入定制、编译、校验产物，最后发布到 Release。
 
-- 上游基座（2026-11-30 切换）：`crysister/rtl9617c-immortalwrt`，默认锁定
-  `410d43d9f23fec86c199cdef7513526f251e7c89`（master HEAD，2026-11-29）。
+- 上游基座（2026-11-30 切换）：`crysister/rtl9617c-immortalwrt` 的 **`master` 最新提交**
+  （不固定 commit；要复现某次构建可在 Run workflow 里填当时的 SHA）。
   新上游是 ImmortalWrt + Linux 6.18.64，pon 包改名 `rtl9617c-*`，原生 WiFi 为 rtw89。
 - 产物形态：**FIT ABI + squashfs + UBI**，`root=/dev/fit0`（固件自洽，不依赖 bootloader 注入）
 - 验证状态：**PT1570-R10 在旧上游已真机验证**（启动 / 4×GE / 双频无线 / PPPoE / 面板灯）；
@@ -49,18 +49,18 @@
    > `*.uc` / `*.dts` / `files/etc/**`），仓库里再放一个 `.gitattributes` 只是给本地 git 加保险。
    > ⚠️ 网页上传（拖文件夹）会静默丢掉点开头的文件，`.gitattributes` / `.gitignore` 常常传不上去；
    > 要补的话用 **Add file → Create new file**，文件名直接输 `.gitattributes` 即可。
-2. 打开 **Actions → Build PT1570-R10 (rtl9617c FIT) → Run workflow**：
+2. 打开 **Actions → Build PT1500-H10 (rtl9617c FIT) → Run workflow**：
 
    | 输入 | 默认 | 说明 |
    |---|---|---|
-   | `source_ref` | `410d43d…` | 上游 commit / 分支。默认 = `crysister/rtl9617c-immortalwrt` master @ `410d43d`（2026-11-29）；换 commit 要重新核对适配层（详见 §11） |
-   | `target_model` | `youhua_pt1570_r10` | **选谁编谁**，只产出所选机型的固件 |
+   | `source_ref` | `master` | 上游 commit / 分支。默认取 `crysister/rtl9617c-immortalwrt` 的 master 最新提交；要复现某次构建填当时的 SHA（详见 §11） |
+   | `target_model` | `youhua_pt1500_h10_2p5g` | **选谁编谁**，只产出所选机型的固件 |
    | `upload_release` | `true` | 发布到固定 tag 的滚动 Release |
    | `prune_release` | `true` | 发布后删除该 Release 里不属于本次产物的旧附件（只留最新一套，见 §5.4） |
-   | `build_initramfs` | `false` | 是否额外构建 initramfs 恢复镜像（+约 8 分钟，仅救砖用） |
+   | `build_initramfs` | `true` | 是否额外构建 initramfs 恢复镜像（+约 8 分钟，救砖用；只要正式包时取消勾选） |
 
 3. 编译约 **1 小时**（命中 dl 缓存会明显更快）。产物在两处：
-   - **Release**：`pt1570-r10`（或按机型的 tag）下直接下载 `.itb`
+   - **Release**：`pt1500-h10-2p5g`（按机型推导的 tag）下直接下载 `.itb`
    - **Artifacts**：`pt1570-fit-<model>`（全套，含 sha256sums）、`sysupgrade-itb-<model>`（只有刷机那一个）
 
 ### 支持的机型
@@ -135,12 +135,13 @@ checkout → CRLF 归一化 → 释放磁盘/装依赖 → 克隆上游(锁 comm
    → 记录本次产物清单 → 上传固件 → 清理 Release 里的旧附件
 ```
 
-### 5.1 initramfs 恢复镜像默认不编
+### 5.1 initramfs 恢复镜像默认编译
 
 `CONFIG_TARGET_ROOTFS_INITRAMFS` 会让内核**再编一遍**（内嵌 rootfs 的变体），实测多花约 8 分钟。
-现在默认关闭，只出 `sysupgrade.itb`；需要救砖镜像时在 Run workflow 里勾 **`build_initramfs`**。
+现在默认开启，`sysupgrade.itb` 与 initramfs 恢复镜像一起出；只要正式包时在 Run workflow 里
+取消勾选 **`build_initramfs`**，可省下这 8 分钟。
 
-刷入态出问题时仍有 U-Boot Web Failsafe 可以救，所以日常迭代没必要背这 8 分钟。
+刷入态出问题时可用 initramfs 恢复镜像或 U-Boot Web Failsafe 救砖。
 
 ### 5.2 其它关键设计
 
@@ -460,20 +461,20 @@ Actions 日志里 `Restore toolchain & host tools cache` 是否显示 `Cache res
 
 ### 上游基座（2026-11-30 起）
 
-`source_ref` 的默认值 `410d43d9f23fec86c199cdef7513526f251e7c89` 对应：
-
 | 项目 | 值 |
 |---|---|
 | 仓库 | `crysister/rtl9617c-immortalwrt` |
-| 分支 | `master`（该时刻 HEAD） |
-| 时间 | 2026-11-29 10:30 UTC |
-| 提交标题 | `rtl9617c: dts: fix TYFZA1 realtek,uni-ports mapping to <4 2 1 0>` |
+| 分支 | `master`（默认取最新提交，不固定 commit） |
 | 基座 | ImmortalWrt + Linux 6.18.64；feeds 含 `crysister/rtl9617c-packages` |
 
-**为什么用完整 40 位 SHA**：Clone 步骤是 `git fetch --depth=1 origin "$SOURCE_REF"` 后
-`checkout FETCH_HEAD`。写 `master` 会随上游前进而漂移——镜像内容变、缓存 key 失效、
-"上次能跑这次不行"无法复现。写 SHA 才能字节级复现。按 SHA 拉取失败时会回退 `master`
-并打 warning，看到 warning 要重新核对适配层再更新锁定值。
+**默认跟随 master 最新**：Clone 步骤按 `git fetch --depth=1 origin "$SOURCE_REF"` 检出
+`$SOURCE_REF`（默认 `master`）；仅默认 master 拉取失败时才回退 clone 拿到的默认分支 HEAD。
+显式指定的 ref 拉不到会直接报错，不会静默编成别的版本。每次构建实际用到的 commit 会写进
+`SOURCE_HASH` 与产物里的 `build-info.txt`，方便事后追溯。
+
+**要复现某次构建**：在 Run workflow 里填那次 `build-info.txt` 里的 40 位 SHA，即可字节级复现。
+注意上游 master 前进可能带来 DTS / 包名 / Kconfig 变化，遇到编译失败先对照 §11 适配表，
+或直接用当时的 SHA 复现。
 
 **换上游后本仓库做了什么适配**（详见 `scripts/apply-board.sh` / `patch-upstream.sh`）：
 

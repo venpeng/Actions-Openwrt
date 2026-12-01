@@ -44,10 +44,10 @@ ASSETS="${ASSETS:-$GITHUB_WORKSPACE}"
 ALL_DEVICES="youhua_pt1570_r10 tianyi_tyfza1_2p5g tianyi_tyfza1_4ge youhua_pt1500_h10_2p5g"
 # 去掉可能混进来的 CR / 首尾空白（2026-11-30 首跑教训：这类不可见字符会让
 # 下面的白名单 case 仍然命中、精确比较却全部失配，最后表现成"启用了 0 个机型"）。
-PROFILE="$(printf '%s' "${TARGET_MODEL:-youhua_pt1570_r10}" \
+PROFILE="$(printf '%s' "${TARGET_MODEL:-youhua_pt1500_h10_2p5g}" \
            | tr -d '\r\n' \
            | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-[ -n "$PROFILE" ] || PROFILE=youhua_pt1570_r10
+[ -n "$PROFILE" ] || PROFILE=youhua_pt1500_h10_2p5g
 case " $ALL_DEVICES " in
   *" $PROFILE "*) ;;
   *) fail "未知机型 '$PROFILE'（可选：$ALL_DEVICES）" ;;
