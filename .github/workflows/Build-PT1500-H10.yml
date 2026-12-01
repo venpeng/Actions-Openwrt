@@ -9,11 +9,6 @@ name: Build PT1500-H10 (rtl9617c FIT)
 on:
   workflow_dispatch:
     inputs:
-      source_ref:
-        description: '上游分支'
-        required: false
-        default: 'master'
-        type: string
       target_model:
         description: '选择要编译的机型（只产出所选机型的固件）'
         required: false
@@ -52,10 +47,9 @@ env:
   FORCE_UNSAFE_CONFIGURE: 1
   BUILD_ROOT: /workdir
   REPO_URL: https://github.com/crysister/rtl9617c-immortalwrt.git
-  # 上游基座：crysister/rtl9617c-immortalwrt @ master（默认取最新提交）。
-  # 想复现某次构建时，在 Run workflow 里填当时的 commit SHA 即可。
+  REPO_BRANCH: master
+  # 上游基座固定取 crysister/rtl9617c-immortalwrt 的 master 最新提交；
   # 每次实际用到的 commit 会写进 SOURCE_HASH / build-info，便于事后追溯。
-  SOURCE_REF: ${{ github.event.inputs.source_ref || 'master' }}
   # 本次要编译的机型（workflow_dispatch 下拉选择，diy-part2/校验/Release 全跟随它）
   TARGET_MODEL: ${{ github.event.inputs.target_model || 'youhua_pt1500_h10_2p5g' }}
   # 注意：必须用 inputs.*（布尔上下文）。github.event.inputs.* 是字符串，
@@ -154,20 +148,8 @@ jobs:
         run: |
           set -e
           cd "$BUILD_ROOT"
-          git clone "$REPO_URL" --depth=1 openwrt
+          git clone "$REPO_URL" -b "$REPO_BRANCH" --single-branch --depth=1 openwrt
           cd openwrt
-          # 默认按 SOURCE_REF（master 最新）检出；也可传 commit SHA 精确复现。
-          if ! git fetch -q --depth=1 origin "$SOURCE_REF"; then
-            if [ "$SOURCE_REF" = "master" ]; then
-              echo "::warning::master 拉取失败，回退 clone 的默认分支 HEAD"
-            else
-              # 显式指定的 ref 拉不到就硬失败，绝不静默编成别的版本
-              echo "::error::$SOURCE_REF 拉取失败（上游可能不允许按 SHA 拉取）"
-              exit 1
-            fi
-          else
-            git checkout -q FETCH_HEAD
-          fi
           echo "SOURCE_HASH=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
           ln -sfn "$BUILD_ROOT/openwrt" "$GITHUB_WORKSPACE/openwrt"
 
@@ -180,7 +162,7 @@ jobs:
       #
       #    冷编译 ≈ 55 分钟，其中工具链 10~12 分钟、内核+包 25 分钟。
       #    工具链 / ccache / feeds 三层都带上 SOURCE_HASH 与"配置指纹"：
-      #      * 源码锁死时几乎必命中 -> 直接跳过工具链重编；
+      #      * 上游 master 没前进、diy/config 没变时命中 -> 跳过工具链重编；
       #      * 源码或 diy/config 一变就换 key -> 绝不拿旧工具链编新代码。
       #    所有缓存都 continue-on-error：命中不了就退回全量编译，不会让构建失败。
       # =========================================================
