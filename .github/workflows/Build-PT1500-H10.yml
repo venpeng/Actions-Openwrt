@@ -37,7 +37,7 @@ on:
       build_initramfs:
         description: '同时构建 initramfs 恢复镜像（救砖用，会多编一次内核，约 +8 分钟）'
         required: false
-        default: true
+        default: false
         type: boolean
 
 permissions:

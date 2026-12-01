@@ -57,7 +57,7 @@
    | `target_model` | `youhua_pt1500_h10_2p5g` | **选谁编谁**，只产出所选机型的固件 |
    | `upload_release` | `true` | 发布到固定 tag 的滚动 Release |
    | `prune_release` | `true` | 发布后删除该 Release 里不属于本次产物的旧附件（只留最新一套，见 §5.4） |
-   | `build_initramfs` | `true` | 是否额外构建 initramfs 恢复镜像（+约 8 分钟，救砖用；只要正式包时取消勾选） |
+   | `build_initramfs` | `false` | 是否额外构建 initramfs 恢复镜像（+约 8 分钟，救砖用；默认不编，需要时勾选） |
 
 3. 编译约 **1 小时**（命中 dl 缓存会明显更快）。产物在两处：
    - **Release**：`pt1500-h10-2p5g`（按机型推导的 tag）下直接下载 `.itb`
@@ -148,13 +148,13 @@ checkout → CRLF 归一化 → 释放磁盘/装依赖 → 克隆上游(锁 comm
    → 记录本次产物清单 → 上传固件 → 清理 Release 里的旧附件
 ```
 
-### 5.1 initramfs 恢复镜像默认编译
+### 5.1 initramfs 恢复镜像默认不编
 
 `CONFIG_TARGET_ROOTFS_INITRAMFS` 会让内核**再编一遍**（内嵌 rootfs 的变体），实测多花约 8 分钟。
-现在默认开启，`sysupgrade.itb` 与 initramfs 恢复镜像一起出；只要正式包时在 Run workflow 里
-取消勾选 **`build_initramfs`**，可省下这 8 分钟。
+现在默认关闭，只出 `sysupgrade.itb`；需要救砖镜像时在 Run workflow 里勾选
+**`build_initramfs`**。
 
-刷入态出问题时可用 initramfs 恢复镜像或 U-Boot Web Failsafe 救砖。
+刷入态出问题时仍有 U-Boot Web Failsafe 可以救，日常迭代没必要背这 8 分钟。
 
 ### 5.2 其它关键设计
 
@@ -165,22 +165,13 @@ checkout → CRLF 归一化 → 释放磁盘/装依赖 → 克隆上游(锁 comm
   `error:` / `No space left` / `Killed` 等关键行抓成 GitHub 注解，并上传 `build.log`。
 - **只有一条 workflow**：不再有 matrix、不再现场编译 PE 固件（那一步产出的正是已知坏版本，
   会被 overlay 直接覆盖）。
-- **主题与常用服务**：两套主题并存。
-  `luci-theme-fluent` 由 `diy-part2.sh` 第 `[1d/7]` 步从上游仓库
-  （LazuliKao/luci-theme-fluent）拉源码编译（**锁定 commit**：tag `v1.0.9` = `bd52cc1`，
-  见脚本内 `FLUENT_SHA`，升级主题只改这一行；该 commit 的 `PKG_VERSION` 是 `1.0.8`，
-  上游打标时未 bump），配套中文语言包 `luci-i18n-fluent-zh-cn`，
-  主题自带设置页「系统 → Fluent Theme」（`/etc/config/fluent`）；
-  不追 main 分支：main 依赖 `+flock`，本环境没有 `flock` 包，会被 defconfig 丢包。
-  主题不以静态文件注入 `files/`；`luci-theme-argon` 来自新上游
-  `immortalwrt/luci`（`PKG_PROVIDES:=luci-app-argon-config`，不再单独装虚拟包），
-  与 Fluent 并存。**默认主题是 Fluent**，由
-  `files/etc/uci-defaults/98-pt1570-fluent-default` 设定；
-  该脚本必须排在 feed 的 `95-rtl9617c-argon` 之后，靠文件名排序生效（`98` > `95`），
-  且只在主题「未设置 / 仍是 argon、bootstrap」时才改，
-  不覆盖用户手动选择的其它主题。Argon 仍可在「系统 → 语言和界面」切换。
-  局域网服务（samba4 / vsftpd / upnp / wol）直接写进
-  `configs/rtl9617c-generic.config` 的 `CONFIG_PACKAGE_*`，由 `diy-part2` 第 6 节断言防丢包。
+- **主题**：只用 `luci-theme-argon`（新上游 `immortalwrt/luci` 自带，
+  `PKG_PROVIDES:=luci-app-argon-config`，不再单独装虚拟包），配套中文语言包
+  `luci-i18n-argon-config-zh-cn`；默认主题由 feed 的 `95-rtl9617c-argon` 设定
+  （Fluent 拉库编译已于 2026-12-01 移除）。主题不以静态文件注入 `files/`。
+- **局域网服务**：`upnp`（端口映射）/ `wol`（网络唤醒）所有机型都带；
+  `samba4` / `vsftpd` 需要可共享存储，只在 `configs/rtl9617c-r10-only.config`
+  里（R10 专属），由 `diy-part2` 第 6 节断言防丢包。
 
 > ⚠️ GitHub 单仓库缓存配额 **10 GB**（LRU 淘汰）。四层缓存全量约 7–8 GB，正常够用。
 > 如果发现 dl 缓存老是被挤掉，优先调小 `CCACHE_MAXSIZE`（workflow 顶部 env，默认 1200M）。
@@ -500,7 +491,7 @@ Actions 日志里 `Restore toolchain & host tools cache` 是否显示 `Cache res
 | 新 pon 的 `/etc/config/pon` 没有 `wan_vlan` / `offload` | `95-pt1570-wan-default` 改写：只补 `mode`（空值时 `xgpon`）+ 建 `pon0.1101` + 把 `wan` 指到它；FE 由驱动 `enable_datapath()` 自管，不再写死选项 |
 | 新 `luci-theme-argon` 依赖 `+wget-any` | config 显式加 `CONFIG_PACKAGE_wget-ssl=y`（PROVIDES wget-any），避免 defconfig 因依赖不可满足丢主题 |
 | `platform.sh` 已是 `fit_do_upgrade` | 不再打旧 `nand_do_upgrade` 补丁；只校验 `RAMFS_COPY_BIN` 含 fitblk |
-| `97-rtl9617c-argon-default` → `95-rtl9617c-argon` | 98 号 Fluent 默认主题脚本依然排在其后 |
+| `97-rtl9617c-argon-default` → `95-rtl9617c-argon` | 默认主题改由 feed 的 95 号脚本设定（Fluent 已移除） |
 | `aarch64_cortex-a55` → `aarch64_cortex-a53` | 与上游 `CPU_TYPE:=cortex-a53` 对齐（DTS CPU 仍是 A55） |
 
 > ⚠️ 这些适配只做到"能编译、结构自洽"；`rtl_ax_ap` 的 FE 卸载在新上游缺失，

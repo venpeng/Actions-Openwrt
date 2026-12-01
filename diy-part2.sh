@@ -190,37 +190,8 @@ else
   echo "  SKIP $PROFILE 无无线，跳过 SSID/加密/兜底脚本核验"
 fi
 
-echo "---- [1d/7] Fluent 主题（拉库编译，锁定 v1.0.9） ----"
-# ---- 1d. luci-theme-fluent：从上游源码构建 ----
-# 锁定 tag v1.0.9 解引用后的 commit：该 commit 的 package/ 下只有主题一个包，
-# 依赖仅 +luci-base（main 分支后加了 +flock，本环境无 flock 包会导致 defconfig
-# 丢包，故不追 main）。上游打 v1.0.9 标签时 Makefile 忘了 bump，仍是 1.0.8，
-# 所以版本断言写 1.0.8 是对的；升级主题只改 FLUENT_SHA。
-FLUENT_REPO="${FLUENT_REPO:-https://github.com/LazuliKao/luci-theme-fluent}"
-FLUENT_SHA="${FLUENT_SHA:-bd52cc181baa54b194f4cd3e34810aa3d8e37f50}"
-FPKG=package/luci-theme-fluent
-if [ ! -f "$FPKG/Makefile" ]; then
-  rm -rf "$FPKG" .fluent-src
-  for i in 1 2 3; do
-    git clone -q "$FLUENT_REPO" .fluent-src && break
-    echo "  clone 第 $i 次失败，重试…"; rm -rf .fluent-src; sleep 5
-    [ "$i" = 3 ] && fail "Fluent 主题仓库克隆失败（$FLUENT_REPO）"
-  done
-  git -C .fluent-src checkout -q "$FLUENT_SHA" \
-    || fail "Fluent checkout $FLUENT_SHA 失败（上游仓库被改写？）"
-  [ "$(git -C .fluent-src rev-parse HEAD)" = "$FLUENT_SHA" ] \
-    || fail "Fluent 源码不在锁定的 commit $FLUENT_SHA"
-  cp -a .fluent-src/package/luci-theme-fluent "$FPKG" 2>/dev/null \
-    || { mkdir -p package && cp -a .fluent-src/package/luci-theme-fluent "$FPKG"; }
-  rm -rf .fluent-src
-fi
-grep -q '^PKG_NAME:=luci-theme-fluent$' "$FPKG/Makefile" \
-  || fail "$FPKG/Makefile 不是 luci-theme-fluent"
-grep -q '^PKG_VERSION:=1\.0\.8$' "$FPKG/Makefile" \
-  || fail "$FPKG/Makefile 版本不是 1.0.8（v1.0.9 tag commit 应为 1.0.8）"
-grep -q '^LUCI_DEPENDS:=+luci-base$' "$FPKG/Makefile" \
-  || fail "$FPKG/Makefile 依赖变了（不应含 +flock，本环境无此包）"
-echo "✅ Fluent 主题源码就位 @ $FLUENT_SHA (v1.0.9)"
+# [1d/7] 原 Fluent 主题拉库编译已移除（2026-12-01）：只用 feed 自带的 Argon，
+# 少一次 git clone + 主题编译；默认主题由 feed 的 95-rtl9617c-argon 设定。
 
 echo "---- [2/7] apk 源声明 ----"
 # ---- 2. apk 源声明 ----
@@ -341,8 +312,7 @@ fi
 for sym in rtl9617c-pon-control luci-app-rtl9617c-pon luci-app-rtl9617c-qos-v2 \
            luci-ssl uhttpd fitblk tailscale \
            luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn \
-           luci-app-upnp miniupnpd-nftables luci-app-wol \
-           luci-theme-fluent luci-i18n-fluent-zh-cn $R10_SYMS; do
+           luci-app-upnp miniupnpd-nftables luci-app-wol $R10_SYMS; do
   if ! grep -q "^CONFIG_PACKAGE_${sym}=y$" .config; then
     sed -i "/^# CONFIG_PACKAGE_${sym} is not set$/d; /^CONFIG_PACKAGE_${sym}=/d" .config
     echo "CONFIG_PACKAGE_${sym}=y" >> .config
@@ -399,25 +369,21 @@ for sym in rtl9617c-pon-control luci-app-rtl9617c-pon luci-app-rtl9617c-qos-v2 \
            luci-ssl uhttpd fitblk tailscale \
            luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn \
            luci-app-upnp miniupnpd-nftables luci-app-wol \
-           luci-theme-fluent luci-i18n-fluent-zh-cn \
            luci-theme-argon luci-i18n-argon-config-zh-cn \
            $R10_SYMS; do
   grep -q "^CONFIG_PACKAGE_${sym}=y$" .config \
     || fail "$sym 在两次 defconfig 后被丢弃"
   echo "  OK   $sym"
 done
-# 两套主题并存：argon 由新上游 immortalwrt/luci 提供（PKG_PROVIDES
-# luci-app-argon-config，不再单独断言这个虚拟名）；默认主题由
-# files/etc/uci-defaults/98-pt1570-fluent-default 设为 Fluent，排在 feed 的
-# 95-rtl9617c-argon 之后，Argon 仍可在「系统→语言和界面」切换。
-echo "  OK   Fluent 默认 + argon 并存（Fluent 设置页随包编译）"
+# 主题只用 feed 自带的 Argon（PKG_PROVIDES luci-app-argon-config，
+# 不再单独断言这个虚拟名）；默认主题由 feed 的 95-rtl9617c-argon 设定。
+echo "  OK   argon 主题（默认，feed 自带）"
 
-# files/ 静态注入已废弃：主题一律走 package 源码构建，残留文件说明有旧缓存
-# （files/etc/uci-defaults/98-pt1570-fluent-default 是默认主题开关，不算静态注入）
-find files \( -iname '*vantage*' -o -iname '*fluent*' \) ! -path '*/etc/uci-defaults/*' \
+# files/ 不允许有任何主题静态注入（主题一律走包）
+find files \( -iname '*vantage*' -o -iname '*fluent*' \) \
   -print -quit 2>/dev/null | grep -q . \
-  && fail "files/ 里残留 Vantage/Fluent 静态主题文件（应删除，主题走拉库编译）"
-echo "  OK   files/ 无静态主题残留（默认主题脚本除外）"
+  && fail "files/ 里残留 Vantage/Fluent 主题文件（应删除，主题走包）"
+echo "  OK   files/ 无主题静态残留"
 grep -q '^# CONFIG_PACKAGE_uboot-envtools is not set$' .config \
   || fail "uboot-envtools 必须关闭"
 echo "  OK   uboot-envtools disabled"
