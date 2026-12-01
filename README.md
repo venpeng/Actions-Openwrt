@@ -77,12 +77,12 @@
 
 **PT1500-H10 没有无线、也没有 USB**（上游 DTS 里连 `wifi` / `pcie` / `usb` 节点都没有），
 它的固件不含 WiFi 驱动（`kmod-rtl-ax-ap`）、`wpad`、USB 存储包，也不装 70 张射频表和
-WiFi 校准脚本。这些都在 `configs/rtl9617c-r10-wifi-usb.config` 里，只有 `target_model=R10`
+WiFi 校准脚本。这些都在 `configs/rtl9617c-r10-only.config` 里，只有 `target_model=R10`
 时才追加；`diy-part2.sh` 同时会把 `files/` 下的 WiFi 资产删掉，preflight 与 workflow 的
 射频表校验也按机型跳过。
 
 > **机型在哪定义**：`configs/rtl9617c-generic.config` 是平台基础包集合（机型无关），
-> `configs/rtl9617c-r10-wifi-usb.config` 是 R10 专属的 WiFi + USB 包（按机型追加）；
+> `configs/rtl9617c-r10-only.config` 是 R10 专属的 WiFi + USB + samba/vsftpd（按机型追加）；
 > 具体编哪台由 `target_model` 决定 —— `diy-part2.sh` 会写入
 > `CONFIG_TARGET_rtl9617c_generic_DEVICE_<机型>=y` 和 `CONFIG_TARGET_PROFILE="DEVICE_<机型>"`，
 > 关掉其余机型，再做两次 `make defconfig` + 硬断言，保证 `.config` 里只剩所选那一台。
@@ -306,7 +306,7 @@ SSH / LuCI 都仍可用。唯一需要真机确认的是：驱动起来后 `iw d
 ├── diy-part2.sh                    # 加载 .config 之后：默认值定制 + 两次 defconfig + 硬断言
 ├── configs/
 │   ├── rtl9617c-generic.config      # 机型无关的基础包集合（机型由 target_model 决定）
-│   └── rtl9617c-r10-wifi-usb.config # R10 专属：WiFi 驱动 + USB 存储（其它机型不编）
+│   └── rtl9617c-r10-only.config     # R10 专属：WiFi + USB + samba/vsftpd（其它机型不编）
 ├── files/                           # 原样覆盖进 rootfs
 │   ├── etc/init.d/tyfza1-factory            # factory 校准提取（必须精确 284 字节）
 │   ├── etc/init.d/97-wifi-roaming            # 原厂 11k/v 自愈脚本（随包保留，未 enable，不开机执行）

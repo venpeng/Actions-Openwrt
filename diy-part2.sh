@@ -83,11 +83,16 @@ echo "=========================================="
 echo "---- [0/7] 机型专属配置（WiFi / USB） ----"
 # R10 有 rtl8852ce + rtl8192xbe（WiFi）和 USB 3.0；H10 的 DTS 里没有
 # wifi / pcie / usb 节点，这些包装进去只会占固件空间。
-R10_EXTRA="$ASSETS/configs/rtl9617c-r10-wifi-usb.config"
+R10_EXTRA="$ASSETS/configs/rtl9617c-r10-only.config"
+# R10 专属包：WiFi + USB + 存储共享（H10 都没有，见该文件头说明）
+R10_SYMS=""
 if [ "$PROFILE" = "youhua_pt1570_r10" ]; then
   test -f "$R10_EXTRA" || fail "缺少 $R10_EXTRA"
   cat "$R10_EXTRA" >> .config
-  echo "  OK   R10：追加 WiFi + USB 配置（kmod-rtl-ax-ap / wpad / usb-storage）"
+  R10_SYMS="kmod-rtl-ax-ap wpad-mesh-openssl kmod-fs-ext4 kmod-fs-vfat \
+    kmod-nls-utf8 kmod-usb-storage kmod-usb-storage-uas \
+    luci-app-samba4 samba4-server vsftpd"
+  echo "  OK   R10：追加专属配置（WiFi + USB + samba/vsftpd）"
 else
   echo "  SKIP WiFi/USB 配置（$PROFILE 无无线、无 USB）"
   # files/ 是整体覆盖进 rootfs 的，留着会在 H10 固件里塞进 70 张射频表、
@@ -332,15 +337,12 @@ if ! grep -q '^CONFIG_TARGET_rtl9617c=y$' .config \
   } >> .config
   make defconfig
 fi
-# kmod-rtl-ax-ap 只在 R10 上 re-assert（H10 不选它）
-WIFI_SYM=""
-[ "$PROFILE" = "youhua_pt1570_r10" ] && WIFI_SYM="kmod-rtl-ax-ap"
+# R10 专属包（WiFi/USB/samba/vsftpd）已在 [0/7] 按机型放进 $R10_SYMS
 for sym in rtl9617c-pon-control luci-app-rtl9617c-pon luci-app-rtl9617c-qos-v2 \
            luci-ssl uhttpd fitblk tailscale \
            luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn \
-           luci-app-samba4 samba4-server vsftpd \
            luci-app-upnp miniupnpd-nftables luci-app-wol \
-           luci-theme-fluent luci-i18n-fluent-zh-cn $WIFI_SYM; do
+           luci-theme-fluent luci-i18n-fluent-zh-cn $R10_SYMS; do
   if ! grep -q "^CONFIG_PACKAGE_${sym}=y$" .config; then
     sed -i "/^# CONFIG_PACKAGE_${sym} is not set$/d; /^CONFIG_PACKAGE_${sym}=/d" .config
     echo "CONFIG_PACKAGE_${sym}=y" >> .config
@@ -392,20 +394,14 @@ else
     || fail "未勾 build_initramfs，但 initramfs 仍被启用（会多编一次内核）"
   echo "  OK   initramfs-recovery 已关闭"
 fi
-# WiFi / USB 包只在 R10 上断言（H10 不选，见 configs/rtl9617c-r10-wifi-usb.config）
-WIFI_USB_SYMS=""
-if [ "$PROFILE" = "youhua_pt1570_r10" ]; then
-  WIFI_USB_SYMS="kmod-rtl-ax-ap wpad-mesh-openssl kmod-fs-ext4 kmod-fs-vfat \
-    kmod-nls-utf8 kmod-usb-storage kmod-usb-storage-uas"
-fi
+# R10 专属包在 [0/7] 已按机型放进 $R10_SYMS（H10 不选这些）
 for sym in rtl9617c-pon-control luci-app-rtl9617c-pon luci-app-rtl9617c-qos-v2 \
            luci-ssl uhttpd fitblk tailscale \
            luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn \
-           luci-app-samba4 samba4-server vsftpd \
            luci-app-upnp miniupnpd-nftables luci-app-wol \
            luci-theme-fluent luci-i18n-fluent-zh-cn \
            luci-theme-argon luci-i18n-argon-config-zh-cn \
-           $WIFI_USB_SYMS; do
+           $R10_SYMS; do
   grep -q "^CONFIG_PACKAGE_${sym}=y$" .config \
     || fail "$sym 在两次 defconfig 后被丢弃"
   echo "  OK   $sym"

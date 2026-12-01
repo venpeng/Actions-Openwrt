@@ -141,15 +141,16 @@ for sym in CONFIG_TARGET_rtl9617c=y CONFIG_TARGET_ARCH_PACKAGES=\"aarch64_cortex
   grep -q "^${sym}$" "$CFG" && ok "$sym" || bad "$CFG 缺 $sym"
 done
 # 配置分层：WiFi / USB 包只能在 R10 专属文件里（H10 没有这些硬件）
-R10CFG=configs/rtl9617c-r10-wifi-usb.config
+R10CFG=configs/rtl9617c-r10-only.config
 test -f "$R10CFG" && ok "$R10CFG 在位" || bad "缺 $R10CFG"
-if grep -qE '^CONFIG_PACKAGE_(kmod-rtl-ax-ap|wpad-mesh-openssl|kmod-usb-storage|kmod-usb-storage-uas|kmod-fs-ext4|kmod-fs-vfat|kmod-nls-utf8)=y$' "$CFG"; then
-  bad "$CFG 含 WiFi/USB 包（应移到 $R10CFG）"
+if grep -qE '^CONFIG_PACKAGE_(kmod-rtl-ax-ap|wpad-mesh-openssl|kmod-usb-storage|kmod-usb-storage-uas|kmod-fs-ext4|kmod-fs-vfat|kmod-nls-utf8|luci-app-samba4|samba4-server|vsftpd)=y$' "$CFG"; then
+  bad "$CFG 含 R10 专属包（WiFi/USB/存储共享，应移到 $R10CFG）"
 else
-  ok "通用配置不含 WiFi/USB 包（由 diy-part2 按机型追加）"
+  ok "通用配置不含 WiFi/USB/存储共享包（由 diy-part2 按机型追加）"
 fi
 for sym in CONFIG_PACKAGE_kmod-rtl-ax-ap=y CONFIG_PACKAGE_wpad-mesh-openssl=y \
-           CONFIG_PACKAGE_kmod-usb-storage=y CONFIG_PACKAGE_kmod-fs-ext4=y; do
+           CONFIG_PACKAGE_kmod-usb-storage=y CONFIG_PACKAGE_kmod-fs-ext4=y \
+           CONFIG_PACKAGE_luci-app-samba4=y CONFIG_PACKAGE_vsftpd=y; do
   grep -q "^${sym}$" "$R10CFG" && ok "$R10CFG: $sym" || bad "$R10CFG 缺 $sym"
 done
 ! grep -q '^CONFIG_PACKAGE_uboot-envtools=y$' "$CFG" \
@@ -215,12 +216,17 @@ if [ -f "$FDEF" ] \
 else
   bad "缺 $FDEF 或未设 mediaurlbase=fluent 或文件名排在 95-rtl9617c-argon 之前"
 fi
-grep -q '^CONFIG_PACKAGE_luci-app-samba4=y$' "$CFG" \
-  && grep -q '^CONFIG_PACKAGE_vsftpd=y$' "$CFG" \
-  && grep -q '^CONFIG_PACKAGE_luci-app-upnp=y$' "$CFG" \
+# upnp（端口映射）/ wol（网络唤醒）与存储无关，所有机型都要
+grep -q '^CONFIG_PACKAGE_luci-app-upnp=y$' "$CFG" \
   && grep -q '^CONFIG_PACKAGE_miniupnpd-nftables=y$' "$CFG" \
   && grep -q '^CONFIG_PACKAGE_luci-app-wol=y$' "$CFG" \
-  && ok "局域网服务四件套在位" || bad "$CFG 缺局域网服务四件套"
+  && ok "通用配置：upnp + wol 在位（与存储无关）" \
+  || bad "$CFG 缺 upnp / wol"
+# samba4 / vsftpd 需要可共享存储，只在 R10 专属配置里
+grep -q '^CONFIG_PACKAGE_luci-app-samba4=y$' configs/rtl9617c-r10-only.config \
+  && grep -q '^CONFIG_PACKAGE_vsftpd=y$' configs/rtl9617c-r10-only.config \
+  && ok "R10 专属：samba4 + vsftpd 在位" \
+  || bad "configs/rtl9617c-r10-only.config 缺 samba4 / vsftpd"
 # miniupnpd 是虚拟包（PROVIDES），写裸名会被 defconfig 静默丢掉（run 已实测报错）
 ! grep -q '^CONFIG_PACKAGE_miniupnpd=y$' "$CFG" \
   && ok "未写裸虚拟包 miniupnpd" || bad "CONFIG_PACKAGE_miniupnpd=y 是虚拟包，必选 miniupnpd-nftables"
@@ -306,7 +312,7 @@ if [ -f "$D2" ]; then
   grep -qF "wireless.default_radio1.ssid=\"TYFZA1-" files/etc/uci-defaults/92-tyfza1-wifi-default 2>/dev/null \
     && ok "2.4G SSID = TYFZA1-xxxx（与原厂 ITB 一致）" \
     || bad "原厂 92 号脚本未设置 2.4G SSID"
-  grep -q '^CONFIG_PACKAGE_wpad-mesh-openssl=y$' configs/rtl9617c-r10-wifi-usb.config 2>/dev/null \
+  grep -q '^CONFIG_PACKAGE_wpad-mesh-openssl=y$' configs/rtl9617c-r10-only.config 2>/dev/null \
     && ok "wpad 变体 = wpad-mesh-openssl（与原厂 ITB 一致）" \
     || bad "配置未切到 wpad-mesh-openssl"
   W24=files/etc/uci-defaults/97-pt1570-r10-wifi24
