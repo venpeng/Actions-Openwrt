@@ -9,6 +9,11 @@ name: Build PT1500-H10 (rtl9617c FIT)
 on:
   workflow_dispatch:
     inputs:
+      source_branch:
+        description: '上游分支（默认 master；要编上游其它分支就填分支名）'
+        required: false
+        default: 'master'
+        type: string
       target_model:
         description: '选择要编译的机型（只产出所选机型的固件）'
         required: false
@@ -47,8 +52,8 @@ env:
   FORCE_UNSAFE_CONFIGURE: 1
   BUILD_ROOT: /workdir
   REPO_URL: https://github.com/crysister/rtl9617c-immortalwrt.git
-  REPO_BRANCH: master
-  # 上游基座固定取 crysister/rtl9617c-immortalwrt 的 master 最新提交；
+  # 上游分支：默认 master（取最新提交），表单里可改成上游其它分支
+  REPO_BRANCH: ${{ github.event.inputs.source_branch || 'master' }}
   # 每次实际用到的 commit 会写进 SOURCE_HASH / build-info，便于事后追溯。
   # 本次要编译的机型（workflow_dispatch 下拉选择，diy-part2/校验/Release 全跟随它）
   TARGET_MODEL: ${{ github.event.inputs.target_model || 'youhua_pt1500_h10_2p5g' }}

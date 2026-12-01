@@ -13,7 +13,7 @@
 注入定制、编译、校验产物，最后发布到 Release。
 
 - 上游基座（2026-11-30 切换）：`crysister/rtl9617c-immortalwrt` 的 **`master` 最新提交**
-  （每次构建直接克隆 master，不固定 commit、不指定 SHA）。
+  （默认克隆 `master` 最新提交，不固定 commit；要编上游其它分支在 Run workflow 里填分支名）。
   新上游是 ImmortalWrt + Linux 6.18.64，pon 包改名 `rtl9617c-*`，原生 WiFi 为 rtw89。
 - 产物形态：**FIT ABI + squashfs + UBI**，`root=/dev/fit0`（固件自洽，不依赖 bootloader 注入）
 - 验证状态：**PT1570-R10 在旧上游已真机验证**（启动 / 4×GE / 双频无线 / PPPoE / 面板灯）；
@@ -53,6 +53,7 @@
 
    | 输入 | 默认 | 说明 |
    |---|---|---|
+   | `source_branch` | `master` | 上游分支。默认 `master`（最新提交）；要编上游其它分支就填分支名 |
    | `target_model` | `youhua_pt1500_h10_2p5g` | **选谁编谁**，只产出所选机型的固件 |
    | `upload_release` | `true` | 发布到固定 tag 的滚动 Release |
    | `prune_release` | `true` | 发布后删除该 Release 里不属于本次产物的旧附件（只留最新一套，见 §5.4） |
@@ -463,13 +464,13 @@ Actions 日志里 `Restore toolchain & host tools cache` 是否显示 `Cache res
 | 项目 | 值 |
 |---|---|
 | 仓库 | `crysister/rtl9617c-immortalwrt` |
-| 分支 | `master`（每次构建直接克隆最新提交，不固定 commit） |
+| 分支 | `master`（默认；可在 Run workflow 里改填上游其它分支） |
 | 基座 | ImmortalWrt + Linux 6.18.64；feeds 含 `crysister/rtl9617c-packages` |
 
-**每次克隆 master 最新**：Clone 步骤只有一句
-`git clone "$REPO_URL" -b "$REPO_BRANCH" --single-branch --depth=1 openwrt`（`REPO_BRANCH: master`），
-不指定 commit、没有 fetch / checkout 回退逻辑。每次构建实际用到的 commit 会写进
-`SOURCE_HASH` 与产物里的 `build-info.txt`，方便事后追溯。
+**每次克隆所选分支最新**：Clone 步骤只有一句
+`git clone "$REPO_URL" -b "$REPO_BRANCH" --single-branch --depth=1 openwrt`；`REPO_BRANCH` 来自
+`source_branch` 输入（默认 `master`），可直接填上游其它分支。不指定 commit、没有 fetch / checkout
+回退逻辑。每次构建实际用到的 commit 会写进 `SOURCE_HASH` 与产物里的 `build-info.txt`，方便事后追溯。
 
 注意上游 master 前进可能带来 DTS / 包名 / Kconfig 变化，遇到编译失败先对照 §11 适配表；
 要追溯当时的源码，按 `build-info.txt` 里的 commit 查上游仓库即可。
