@@ -2,6 +2,12 @@
 
 友华 **PT1570-R10**（Realtek **RTL9617C**）的 OpenWrt FIT 固件云编译仓库。
 
+> **本分支来源**：上游 CI 工程 [`lu-1991/PT1570-R10-CI`](https://github.com/lu-1991/PT1570-R10-CI)
+> （2026-12-01 原样合入本仓库 `pt1500-h10` 分支，保留其完整提交历史）。
+> README 与脚本中的机型命名沿用上游；本机实际机型是 **友华 PT1500-H10**，
+> 编译时在 Run workflow 里选 `target_model=youhua_pt1500_h10_2p5g`（见 §2）。
+> 源码基座（另属上游）见 §11。
+
 采用 P3TERX `Actions-OpenWrt` 的"定制层"思路：**本仓库不存 OpenWrt 源码**，只放板级
 支持、驱动 overlay、rootfs 默认值和防回归断言；GitHub Actions 在 runner 上克隆上游源码、
 注入定制、编译、校验产物，最后发布到 Release。
