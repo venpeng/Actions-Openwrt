@@ -302,6 +302,8 @@ jobs:
         env:
           ASSETS: ${{ github.workspace }}
           WRT: ${{ env.BUILD_ROOT }}/openwrt
+          # preflight 需要知道当前机型：H10 等非 R10 机型不带 95 WAN 脚本
+          TARGET_MODEL: ${{ env.TARGET_MODEL }}
         run: bash "$GITHUB_WORKSPACE/scripts/preflight.sh"
 
       # =========================================================

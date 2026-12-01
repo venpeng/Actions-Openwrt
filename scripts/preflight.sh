@@ -7,6 +7,10 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
+# 当前要编的机型（workflow 通过 env 传入）。本地手动跑不传时按 R10 全量检查；
+# 非 R10 机型下部分 R10 专属资产会被 diy-part2 主动删除，相关检查需跳过。
+MODEL="${TARGET_MODEL:-youhua_pt1570_r10}"
+
 FAILS=0
 FAILED_MSGS=()
 ok()   { echo "  OK   $*"; }
@@ -32,7 +36,6 @@ for f in diy-part1.sh diy-part2.sh \
          board/kernel/leds-tyfza1.c board/kernel/tyfza1-led.h \
          board/kernel/rtl9617c-wifi.h board/kernel/modules.mk \
          board/wifi/rtl_ax_ap/compat.c \
-         files/etc/uci-defaults/95-pt1570-wan-default \
          files/etc/uci-defaults/96-pt1570-r10-leds \
          files/etc/uci-defaults/97-pt1570-r10-wifi24 \
          files/etc/uci-defaults/98-pt1570-r10-wifi-stability \
@@ -40,6 +43,14 @@ for f in diy-part1.sh diy-part2.sh \
          files/etc/init.d/tyfza1-factory; do
   [ -f "$f" ] && ok "$f" || bad "缺 $f"
 done
+# 95 WAN 脚本只在 R10 下需要：非 R10 机型的上行 VLAN 未验证，diy-part2 会主动删除。
+if [ "$MODEL" = "youhua_pt1570_r10" ]; then
+  [ -f files/etc/uci-defaults/95-pt1570-wan-default ] \
+    && ok "files/etc/uci-defaults/95-pt1570-wan-default" \
+    || bad "缺 files/etc/uci-defaults/95-pt1570-wan-default"
+else
+  ok "files/etc/uci-defaults/95-pt1570-wan-default（$MODEL 非 R10，diy-part2 已移除，跳过）"
+fi
 [ -n "$WF" ] && ok "workflow 文件: $WF" || bad "缺 .github/workflows/*.yml"
 
 # ---------------------------------------------------------------
@@ -49,6 +60,8 @@ import pathlib, sys
 bad = [str(p) for p in pathlib.Path('.').rglob('*')
        if p.is_file()
        and '.git' not in p.parts          # .git 二进制对象天然含 \r，跳过
+       and '.idea' not in p.parts         # 本地 IDE 配置，CI 无此目录
+       and '.workbuddy' not in p.parts    # 本地记忆目录，非仓库内容
        and p.suffix.lower() != '.bin'
        and b'\r' in p.read_bytes()]
 for b in bad[:5]: print("    CR:", b)
@@ -344,18 +357,15 @@ if [ -n "$WF" ] && [ -f "$WF" ]; then
   grep -qF "CONFIG_DEVEL=y\$" diy-part2.sh \
     && ok "DEVEL 在硬断言里被复核" || bad "硬断言缺 DEVEL 复核（DEVEL 被丢则 CCACHE 也废）"
 
-  # 上游锁定 SHA：inputs 默认值与 env 兜底值必须一致，且必须是完整 40 位。
-  # 回归点：只改一处 -> 界面显一个值、实际编另一个，日志和镜像对不上。
-  ref_input=$(grep -oE "default: '[0-9a-f]{40}'" "$WF" | head -1 | grep -oE "[0-9a-f]{40}")
-  ref_env=$(grep -E "SOURCE_REF:" "$WF" | grep -oE "'[0-9a-f]{40}'" | head -1 | tr -d "'")
-  if [ -n "$ref_input" ] && [ "$ref_input" = "$ref_env" ]; then
-    ok "上游锁定 SHA 两处一致（$(echo "$ref_input" | cut -c1-7)…）"
-  else
-    bad "上游锁定 SHA 不一致（input=${ref_input:-空} env=${ref_env:-空}）"
-  fi
-  [ "${#ref_input}" -eq 40 ] \
-    && ok "上游锁定为完整 40 位 SHA（字节级可复现）" \
-    || bad "上游锁定不是完整 40 位 SHA，无法保证可复现"
+  # 上游分支（2026-12-01 起不再锁 commit）：input 默认 master，env 跟随 input。
+  # 可复现性改由产物里的 build-info.txt 记录实际 commit。
+  grep -q 'source_branch:' "$WF" \
+    && ok "分支输入 source_branch 在位" || bad "缺 source_branch 输入"
+  grep -q 'REPO_BRANCH: .*github.event.inputs.source_branch' "$WF" \
+    && ok "REPO_BRANCH 跟随 source_branch（默认 master）" \
+    || bad "REPO_BRANCH 未跟随 source_branch 输入"
+  grep -qE "default: 'master'" "$WF" \
+    && ok "source_branch 默认 master" || bad "source_branch 默认值不是 master"
 else
   bad "没有 workflow 可检查"
 fi
@@ -456,11 +466,15 @@ grep -q '新树无 rtl9617c-xram.c' scripts/patch-upstream.sh \
   || bad "patch-upstream 仍硬依赖旧 rtl9617c-xram.c"
 test -f files/etc/uci-defaults/96-pt1570-r10-leds \
   && ok "R10 面板灯纠正脚本在位" || bad "缺 96-pt1570-r10-leds"
-grep -q 'lan0|"\$vlan_dev"' files/etc/uci-defaults/95-pt1570-wan-default \
-  && ok "陈旧 wan=lan0 已纳入纠正白名单" || bad "95 脚本未覆盖陈旧 lan0 WAN"
-WAN_SCRIPT=files/etc/uci-defaults/95-pt1570-wan-default
-grep -q 'youhua,pt1570-r10' "$WAN_SCRIPT" \
-  && ok "WAN 默认脚本按板判别" || bad "WAN 默认脚本缺板级判别"
+if [ "$MODEL" = "youhua_pt1570_r10" ]; then
+  grep -q 'lan0|"\$vlan_dev"' files/etc/uci-defaults/95-pt1570-wan-default \
+    && ok "陈旧 wan=lan0 已纳入纠正白名单" || bad "95 脚本未覆盖陈旧 lan0 WAN"
+  WAN_SCRIPT=files/etc/uci-defaults/95-pt1570-wan-default
+  grep -q 'youhua,pt1570-r10' "$WAN_SCRIPT" \
+    && ok "WAN 默认脚本按板判别" || bad "WAN 默认脚本缺板级判别"
+else
+  ok "非 R10 机型（$MODEL）：95 WAN 脚本不随镜像发布，跳过板级判别"
+fi
 
 # ---------------------------------------------------------------
 sec "7d. 系统内升级修复（上游 8c91b228b4：release fitblk before sysupgrade）"
