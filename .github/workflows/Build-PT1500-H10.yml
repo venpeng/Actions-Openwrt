@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       source_ref:
-        description: '上游 commit / 分支。默认 = crysister/rtl9617c-immortalwrt @ master 最新提交；要复现某次构建可填当时的 commit SHA'
+        description: '上游分支'
         required: false
         default: 'master'
         type: string
