@@ -27,6 +27,11 @@ set -euo pipefail
 ASSETS="${ASSETS:-$(cd "$(dirname "$0")/.." && pwd)}"
 WRT="${WRT:-$ASSETS/wrt}"
 STATUS="${DTS_STATUS:-experimental}"
+# 当前机型：只有 R10 需要内核 WiFi 适配层（rtl_ax_ap + tyfza1 LED）。
+# H10 的 DTS 里没有 wifi / pcie / usb 节点，注入这些只会让内核白编。
+TARGET_MODEL="${TARGET_MODEL:-youhua_pt1570_r10}"
+WITH_WIFI=0
+[ "$TARGET_MODEL" = "youhua_pt1570_r10" ] && WITH_WIFI=1
 
 # 两个注入板型：profile|DTS|board_name|Device 片段
 BOARDS="
@@ -231,7 +236,8 @@ if 'youhua,pt1570-r10)' not in text:
     print('02_network: R10/4GE cases injected')
 PY
 
-# ---- 4/6. 内核适配层（rtl_ax_ap + tyfza1 LED）----
+# ---- 4/6. 内核适配层（rtl_ax_ap + tyfza1 LED，仅 R10）----
+if [ "$WITH_WIFI" = "1" ]; then
 KPATCH="$WRT/target/linux/rtl9617c/patches-6.18"
 WF="$WRT/target/linux/rtl9617c/files-6.18"
 mkdir -p "$KPATCH" "$WF/include/linux" "$WF/drivers/leds" \
@@ -313,6 +319,9 @@ if changed:
     p.write_text(text, encoding='utf-8')
     print('config-6.18: asserted %d symbols (CFG80211/MAC80211 sub-options included)' % len(changed))
 PY
+else
+  echo "SKIP 内核适配层（$TARGET_MODEL 无无线，不注入 rtl_ax_ap / tyfza1 LED）"
+fi
 
 # ---- 5/6. 结果校验 ----
 grep -q "SUPPORTED_DEVICES += youhua,pt1570-r10" "$IMG_MK" \
@@ -328,32 +337,34 @@ grep -q 'fitblk' "$PLATFORM" \
   || fail "platform.sh RAMFS_COPY_BIN 缺 fitblk"
 grep -q 'youhua,pt1570-r10)' "$LEDS" && grep -q 'youhua,pt1570-r10)' "$NETWORK" \
   || fail "board.d 的 R10 case 未注入"
-grep -q '^CONFIG_RTL_AX_AP=m$' "$KCONFIG" \
-  || fail "config-6.18 缺 CONFIG_RTL_AX_AP=m"
-# 这组子符号必须全部显式存在，否则 syncconfig 会把它们当 (NEW) 提问，
-# CI 的 stdin 是 /dev/null 时 --syncconfig 直接 Error 1。
-for sym in CONFIG_CFG80211_CRDA_SUPPORT CONFIG_CFG80211_DEFAULT_PS \
-           CONFIG_CFG80211_REQUIRE_SIGNED_REGDB CONFIG_CFG80211_USE_KERNEL_REGDB_KEYS \
-           CONFIG_MAC80211_HAS_RC CONFIG_MAC80211_LEDS \
-           CONFIG_MAC80211_RC_DEFAULT_MINSTREL CONFIG_MAC80211_RC_MINSTREL; do
-  grep -q "^$sym=" "$KCONFIG" || fail "config-6.18 缺 $sym=..."
-done
-for sym in CONFIG_CFG80211_DEBUGFS CONFIG_CFG80211_DEVELOPER_WARNINGS \
-           CONFIG_CFG80211_WEXT CONFIG_MAC80211_DEBUG_MENU \
-           CONFIG_MAC80211_HWSIM CONFIG_MAC80211_MESH CONFIG_NL80211_TESTMODE \
-           CONFIG_RTL8XXXU CONFIG_RTW88 CONFIG_RTW89 CONFIG_VIRT_WIFI; do
-  grep -q "^# $sym is not set$" "$KCONFIG" \
-    || fail "config-6.18 缺 '# $sym is not set'（syncconfig 会 (NEW) 卡住）"
-done
-test -f "$KPATCH/901-pt1570-native-radio.patch" \
-  && test -f "$KPATCH/902-pt1570-native-leds.patch" \
-  && test -f "$KPATCH/903-mac80211-rx-shortcut-state.patch" \
-  && grep -q 'ieee80211_rx_shortcut_snapshot' "$KPATCH/903-mac80211-rx-shortcut-state.patch" \
-  && grep -q 'ieee80211_rx_shortcut_sync' "$KPATCH/903-mac80211-rx-shortcut-state.patch" \
-  && grep -q 'ieee80211_rx_shortcut_account' "$KPATCH/903-mac80211-rx-shortcut-state.patch" \
-  && test -f "$WF/drivers/leds/leds-tyfza1.c" \
-  && test -f "$WF/drivers/net/wireless/realtek/rtl_ax_ap/compat.c" \
-  || fail "内核适配层注入不完整（901/902/903 patch 或 rtl_ax_ap 资产缺失）"
+if [ "$WITH_WIFI" = "1" ]; then
+  grep -q '^CONFIG_RTL_AX_AP=m$' "$KCONFIG" \
+    || fail "config-6.18 缺 CONFIG_RTL_AX_AP=m"
+  # 这组子符号必须全部显式存在，否则 syncconfig 会把它们当 (NEW) 提问，
+  # CI 的 stdin 是 /dev/null 时 --syncconfig 直接 Error 1。
+  for sym in CONFIG_CFG80211_CRDA_SUPPORT CONFIG_CFG80211_DEFAULT_PS \
+             CONFIG_CFG80211_REQUIRE_SIGNED_REGDB CONFIG_CFG80211_USE_KERNEL_REGDB_KEYS \
+             CONFIG_MAC80211_HAS_RC CONFIG_MAC80211_LEDS \
+             CONFIG_MAC80211_RC_DEFAULT_MINSTREL CONFIG_MAC80211_RC_MINSTREL; do
+    grep -q "^$sym=" "$KCONFIG" || fail "config-6.18 缺 $sym=..."
+  done
+  for sym in CONFIG_CFG80211_DEBUGFS CONFIG_CFG80211_DEVELOPER_WARNINGS \
+             CONFIG_CFG80211_WEXT CONFIG_MAC80211_DEBUG_MENU \
+             CONFIG_MAC80211_HWSIM CONFIG_MAC80211_MESH CONFIG_NL80211_TESTMODE \
+             CONFIG_RTL8XXXU CONFIG_RTW88 CONFIG_RTW89 CONFIG_VIRT_WIFI; do
+    grep -q "^# $sym is not set$" "$KCONFIG" \
+      || fail "config-6.18 缺 '# $sym is not set'（syncconfig 会 (NEW) 卡住）"
+  done
+  test -f "$KPATCH/901-pt1570-native-radio.patch" \
+    && test -f "$KPATCH/902-pt1570-native-leds.patch" \
+    && test -f "$KPATCH/903-mac80211-rx-shortcut-state.patch" \
+    && grep -q 'ieee80211_rx_shortcut_snapshot' "$KPATCH/903-mac80211-rx-shortcut-state.patch" \
+    && grep -q 'ieee80211_rx_shortcut_sync' "$KPATCH/903-mac80211-rx-shortcut-state.patch" \
+    && grep -q 'ieee80211_rx_shortcut_account' "$KPATCH/903-mac80211-rx-shortcut-state.patch" \
+    && test -f "$WF/drivers/leds/leds-tyfza1.c" \
+    && test -f "$WF/drivers/net/wireless/realtek/rtl_ax_ap/compat.c" \
+    || fail "内核适配层注入不完整（901/902/903 patch 或 rtl_ax_ap 资产缺失）"
+fi
 
 # ---- 6/6. DTS 基线校验（新上游是 rtk-taurus.dtsi，不再是 tyfza1.dtsi）----
 grep -q 'arm,cortex-a55' "$DTS_DIR/rtk-taurus.dtsi" \
@@ -372,4 +383,8 @@ done
 grep -q 'label = "lan4"' "$DTS_DIR/rtl9617c-pt1570-r10.dts" \
   && grep -q 'label = "lan1"' "$DTS_DIR/rtl9617c-pt1570-r10.dts" \
   || fail "R10 DTS 缺面板丝印端口命名"
-echo "apply-board OK: status=$STATUS boards=R10+4GE wifi=rtl_ax_ap(compat) leds=tyfza1"
+if [ "$WITH_WIFI" = "1" ]; then
+  echo "apply-board OK: status=$STATUS boards=R10+4GE wifi=rtl_ax_ap(compat) leds=tyfza1"
+else
+  echo "apply-board OK: status=$STATUS boards=R10+4GE wifi=skipped($TARGET_MODEL) leds=upstream-default"
+fi

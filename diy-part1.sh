@@ -116,8 +116,13 @@ echo "feeds 去环完成：Config.in 全部保留（避免 source glob failed）
 PT1570_BOARD="$BOARD" ASSETS="$ASSETS" WRT="$WRT" DTS_STATUS="$DTS_STATUS" \
   bash "$ASSETS/scripts/apply-board.sh"
 
-# ---- 2. WiFi 驱动 overlay（必须在任何 make 之前：内核展开 files-6.18 要用）----
-ASSETS="$ASSETS" WRT="$WRT" bash "$ASSETS/scripts/overlay-wifi-driver.sh"
+# ---- 2. WiFi 驱动 overlay（R10 专属；必须在任何 make 之前）----
+# H10 的 DTS 没有 wifi / pcie 节点，注入驱动只会让内核白编一遍。
+if [ "${TARGET_MODEL:-youhua_pt1570_r10}" = "youhua_pt1570_r10" ]; then
+  ASSETS="$ASSETS" WRT="$WRT" bash "$ASSETS/scripts/overlay-wifi-driver.sh"
+else
+  echo "SKIP WiFi 驱动 overlay（$TARGET_MODEL 无无线）"
+fi
 
 # ---- 3. 上游包内修补（factory 校准提取 284 字节）----
 ASSETS="$ASSETS" WRT="$WRT" bash "$ASSETS/scripts/patch-upstream.sh"

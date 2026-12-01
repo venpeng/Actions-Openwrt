@@ -241,7 +241,7 @@ jobs:
           find feeds/luci -path '*/root/usr/share/rpcd/ucode/*' -type f -exec chmod 0755 {} + 2>/dev/null || true
           find feeds/luci -path '*/root/usr/share/rpcd/acl.d/*.json' -type f -exec chmod 0644 {} + 2>/dev/null || true
 
-      - name: Run diy-part1.sh (board + wifi driver + upstream patches)
+      - name: Run diy-part1.sh (board + upstream patches)
         working-directory: ${{ env.BUILD_ROOT }}/openwrt
         env:
           ASSETS: ${{ github.workspace }}
@@ -289,6 +289,7 @@ jobs:
       # 射频表与驱动解析器强耦合，格式差一个空列真机就会 -EINVAL。
       # 编译前用 Python 逐字段模拟驱动解析器，任何一张表过不去立即失败。
       - name: Verify WiFi RF tables
+        if: env.TARGET_MODEL == 'youhua_pt1570_r10'
         run: |
           set -e
           T="$GITHUB_WORKSPACE/files/lib/firmware/realtek/tyfza1"
@@ -385,7 +386,7 @@ jobs:
       # =========================================================
       # 6. 产物校验：files/ 逐文件比对 rootfs + sysupgrade 可启动性
       # =========================================================
-      - name: Verify image payload (wifi firmware + RF tables + factory)
+      - name: Verify image payload (rootfs files + factory)
         working-directory: ${{ env.BUILD_ROOT }}/openwrt
         run: |
           python3 - <<'PY'
@@ -415,13 +416,17 @@ jobs:
           # 校准提取尺寸断言：驱动按 sizeof(struct rtl_ax_board_cal)=284 严格校验，
           # 4096 整块提取会让 probe 直接 -EINVAL（真机已验证，这次无线全无的根因）。
           # 防止旧版脚本混进镜像：284 必须在，4096 提取绝不允许出现。
-          script = (root / "etc/init.d/tyfza1-factory").read_text(encoding="utf-8", errors="replace")
-          for off, chip in (("0x2000", "rtl8852ce/5G"), ("0x3000", "rtl8192xbe/2.4G")):
-              if f"factory_blob $(({off})) 284" not in script:
-                  sys.exit(f"ERROR: tyfza1-factory 里 {chip} 校准不是 284 字节提取（{off}），旧版脚本？")
-          if "factory_blob $((" in script and ") 4096" in script:
-              sys.exit("ERROR: tyfza1-factory 仍含 4096 整块提取（会 -EINVAL，驱动只认 284）")
-          print("FACTORY_284_OK=True")
+          factory = root / "etc/init.d/tyfza1-factory"
+          if factory.exists():
+              script = factory.read_text(encoding="utf-8", errors="replace")
+              for off, chip in (("0x2000", "rtl8852ce/5G"), ("0x3000", "rtl8192xbe/2.4G")):
+                  if f"factory_blob $(({off})) 284" not in script:
+                      sys.exit(f"ERROR: tyfza1-factory 里 {chip} 校准不是 284 字节提取（{off}），旧版脚本？")
+              if "factory_blob $((" in script and ") 4096" in script:
+                  sys.exit("ERROR: tyfza1-factory 仍含 4096 整块提取（会 -EINVAL，驱动只认 284）")
+              print("FACTORY_284_OK=True")
+          else:
+              print("FACTORY_284_SKIPPED=True (非 R10 机型，镜像不含 tyfza1-factory)")
           bad_perm = []
           for f in files:
               rel = str(f.relative_to(assets))

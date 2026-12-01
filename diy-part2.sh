@@ -80,6 +80,34 @@ echo "=========================================="
 echo "diy-part2: 默认值定制 + 配置定型"
 echo "=========================================="
 
+echo "---- [0/7] 机型专属配置（WiFi / USB） ----"
+# R10 有 rtl8852ce + rtl8192xbe（WiFi）和 USB 3.0；H10 的 DTS 里没有
+# wifi / pcie / usb 节点，这些包装进去只会占固件空间。
+R10_EXTRA="$ASSETS/configs/rtl9617c-r10-wifi-usb.config"
+if [ "$PROFILE" = "youhua_pt1570_r10" ]; then
+  test -f "$R10_EXTRA" || fail "缺少 $R10_EXTRA"
+  cat "$R10_EXTRA" >> .config
+  echo "  OK   R10：追加 WiFi + USB 配置（kmod-rtl-ax-ap / wpad / usb-storage）"
+else
+  echo "  SKIP WiFi/USB 配置（$PROFILE 无无线、无 USB）"
+  # files/ 是整体覆盖进 rootfs 的，留着会在 H10 固件里塞进 70 张射频表、
+  # WiFi 固件和一堆永不执行的首启脚本。源码树与资产树两份都删。
+  for f in \
+    files/etc/uci-defaults/92-tyfza1-wifi-default \
+    files/etc/uci-defaults/92-tyfza1-wireless-country \
+    files/etc/uci-defaults/96-pt1570-r10-leds \
+    files/etc/uci-defaults/97-pt1570-r10-wifi24 \
+    files/etc/uci-defaults/98-pt1570-r10-wifi-stability \
+    files/etc/init.d/tyfza1-factory \
+    files/etc/init.d/97-wifi-roaming \
+  ; do
+    rm -f "$f" "$ASSETS/$f"
+  done
+  rm -rf files/lib/firmware/realtek/tyfza1 \
+         "$ASSETS/files/lib/firmware/realtek/tyfza1"
+  echo "  OK   已移除 WiFi 资产（射频表 / 固件 / 校准与无线脚本）"
+fi
+
 echo "---- [1/7] config_generate 默认值 ----"
 # ---- 1. config_generate 默认值 ----
 if [ -f "$CFG" ]; then
@@ -97,6 +125,7 @@ else
   echo "::warning::未找到 $CFG，跳过默认值修改"
 fi
 
+if [ "$PROFILE" = "youhua_pt1570_r10" ]; then
 echo "---- [1b/7] 无线方案（完全对齐 ITB 原厂固件） ----"
 # ---- 1b. 无线默认值：mac80211.uc 保持原厂/上游原样 ----
 # 2026-11-19：从 new-fit-4ge-20261119.itb 解包确认，原厂 mac80211.uc 与上游
@@ -151,6 +180,10 @@ if grep -qE "htmode='?[A-Z]+[0-9]+|channel='?[0-9]+" "$WIFI24"; then
   fail "$WIFI24 不应钉死 htmode / 信道（应交还驱动推导）"
 fi
 echo "✅ 2.4G 开机兜底脚本就位：$WIFI24"
+else
+  echo "---- [1b/7] 无线方案 ----"
+  echo "  SKIP $PROFILE 无无线，跳过 SSID/加密/兜底脚本核验"
+fi
 
 echo "---- [1d/7] Fluent 主题（拉库编译，锁定 v1.0.9） ----"
 # ---- 1d. luci-theme-fluent：从上游源码构建 ----
@@ -299,12 +332,15 @@ if ! grep -q '^CONFIG_TARGET_rtl9617c=y$' .config \
   } >> .config
   make defconfig
 fi
+# kmod-rtl-ax-ap 只在 R10 上 re-assert（H10 不选它）
+WIFI_SYM=""
+[ "$PROFILE" = "youhua_pt1570_r10" ] && WIFI_SYM="kmod-rtl-ax-ap"
 for sym in rtl9617c-pon-control luci-app-rtl9617c-pon luci-app-rtl9617c-qos-v2 \
-           kmod-rtl-ax-ap luci-ssl uhttpd fitblk tailscale \
+           luci-ssl uhttpd fitblk tailscale \
            luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn \
            luci-app-samba4 samba4-server vsftpd \
            luci-app-upnp miniupnpd-nftables luci-app-wol \
-           luci-theme-fluent luci-i18n-fluent-zh-cn; do
+           luci-theme-fluent luci-i18n-fluent-zh-cn $WIFI_SYM; do
   if ! grep -q "^CONFIG_PACKAGE_${sym}=y$" .config; then
     sed -i "/^# CONFIG_PACKAGE_${sym} is not set$/d; /^CONFIG_PACKAGE_${sym}=/d" .config
     echo "CONFIG_PACKAGE_${sym}=y" >> .config
@@ -356,15 +392,20 @@ else
     || fail "未勾 build_initramfs，但 initramfs 仍被启用（会多编一次内核）"
   echo "  OK   initramfs-recovery 已关闭"
 fi
+# WiFi / USB 包只在 R10 上断言（H10 不选，见 configs/rtl9617c-r10-wifi-usb.config）
+WIFI_USB_SYMS=""
+if [ "$PROFILE" = "youhua_pt1570_r10" ]; then
+  WIFI_USB_SYMS="kmod-rtl-ax-ap wpad-mesh-openssl kmod-fs-ext4 kmod-fs-vfat \
+    kmod-nls-utf8 kmod-usb-storage kmod-usb-storage-uas"
+fi
 for sym in rtl9617c-pon-control luci-app-rtl9617c-pon luci-app-rtl9617c-qos-v2 \
-           kmod-rtl-ax-ap luci-ssl uhttpd fitblk tailscale \
+           luci-ssl uhttpd fitblk tailscale \
            luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn \
            luci-app-samba4 samba4-server vsftpd \
            luci-app-upnp miniupnpd-nftables luci-app-wol \
            luci-theme-fluent luci-i18n-fluent-zh-cn \
            luci-theme-argon luci-i18n-argon-config-zh-cn \
-           kmod-fs-ext4 kmod-fs-vfat kmod-nls-utf8 kmod-usb-storage \
-           kmod-usb-storage-uas wpad-mesh-openssl; do
+           $WIFI_USB_SYMS; do
   grep -q "^CONFIG_PACKAGE_${sym}=y$" .config \
     || fail "$sym 在两次 defconfig 后被丢弃"
   echo "  OK   $sym"
@@ -393,11 +434,16 @@ grep -q '^CONFIG_MTD_ROOTFS_ROOT_DEV=y$' target/linux/generic/config-6.18 \
   || fail "generic config-6.18 缺少 CONFIG_MTD_ROOTFS_ROOT_DEV=y"
 echo "  OK   UIMAGE_FIT_BLK + MTD_ROOTFS_ROOT_DEV"
 # 新上游默认不带 rtl_ax_ap / tyfza1 LED 符号，apply-board.sh 必须已经注入。
-grep -q '^CONFIG_RTL_AX_AP=m$' target/linux/rtl9617c/config-6.18 \
-  || fail "target config-6.18 缺 CONFIG_RTL_AX_AP=m（apply-board.sh 未生效？）"
-grep -q '^CONFIG_LEDS_TYFZA1=y$' target/linux/rtl9617c/config-6.18 \
-  || fail "target config-6.18 缺 CONFIG_LEDS_TYFZA1=y（rtl_ax_ap 会 undefined symbol）"
-echo "  OK   RTL_AX_AP + LEDS_TYFZA1（移植层已注入）"
+# 非 R10 机型 apply-board 会跳过内核适配层，这里也不该再断言。
+if [ "$PROFILE" = "youhua_pt1570_r10" ]; then
+  grep -q '^CONFIG_RTL_AX_AP=m$' target/linux/rtl9617c/config-6.18 \
+    || fail "target config-6.18 缺 CONFIG_RTL_AX_AP=m（apply-board.sh 未生效？）"
+  grep -q '^CONFIG_LEDS_TYFZA1=y$' target/linux/rtl9617c/config-6.18 \
+    || fail "target config-6.18 缺 CONFIG_LEDS_TYFZA1=y（rtl_ax_ap 会 undefined symbol）"
+  echo "  OK   RTL_AX_AP + LEDS_TYFZA1（移植层已注入）"
+else
+  echo "  SKIP RTL_AX_AP / LEDS_TYFZA1（$PROFILE 无无线）"
+fi
 
 # 默认 WAN = pon0.1101 + PPPoE（2026-11-11 真机实证——仅 R10 验证过）。
 # 其它机型的上行 VLAN 未在本仓库验证，不带这套默认值，由上游默认配置接管。
@@ -441,11 +487,15 @@ done
 echo "  OK   无 mediatek/openwrt_one 残留包"
 
 # WiFi 驱动 overlay 核验：PE 头必须是已 revert 的参考版（4076 words）
-DST=target/linux/rtl9617c/files-6.18/drivers/net/wireless/realtek/rtl_ax_ap
-got=$(md5sum "$DST/pe-tx-code.h" | cut -d' ' -f1)
-[ "$got" = "7eb49893f43b897bf03fa82ae2323984" ] \
-  || fail "pe-tx-code.h md5=$got，参考版 PE 程序未生效"
-echo "  OK   rtl_ax_ap = PT1570 verified version"
+if [ "$PROFILE" = "youhua_pt1570_r10" ]; then
+  DST=target/linux/rtl9617c/files-6.18/drivers/net/wireless/realtek/rtl_ax_ap
+  got=$(md5sum "$DST/pe-tx-code.h" | cut -d' ' -f1)
+  [ "$got" = "7eb49893f43b897bf03fa82ae2323984" ] \
+    || fail "pe-tx-code.h md5=$got，参考版 PE 程序未生效"
+  echo "  OK   rtl_ax_ap = PT1570 verified version"
+else
+  echo "  SKIP rtl_ax_ap 核验（$PROFILE 无无线驱动）"
+fi
 
 echo "===== key config ====="
 grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET)=' .config || true

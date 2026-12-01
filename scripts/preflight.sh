@@ -10,6 +10,9 @@ cd "$(dirname "$0")/.."
 # 当前要编的机型（workflow 通过 env 传入）。本地手动跑不传时按 R10 全量检查；
 # 非 R10 机型下部分 R10 专属资产会被 diy-part2 主动删除，相关检查需跳过。
 MODEL="${TARGET_MODEL:-youhua_pt1570_r10}"
+# 1 = R10（有 WiFi + USB），0 = 其它机型（H10 无无线无 USB，相关资产会被删）
+R10=0
+[ "$MODEL" = "youhua_pt1570_r10" ] && R10=1
 
 FAILS=0
 FAILED_MSGS=()
@@ -36,13 +39,21 @@ for f in diy-part1.sh diy-part2.sh \
          board/kernel/leds-tyfza1.c board/kernel/tyfza1-led.h \
          board/kernel/rtl9617c-wifi.h board/kernel/modules.mk \
          board/wifi/rtl_ax_ap/compat.c \
-         files/etc/uci-defaults/96-pt1570-r10-leds \
-         files/etc/uci-defaults/97-pt1570-r10-wifi24 \
-         files/etc/uci-defaults/98-pt1570-r10-wifi-stability \
-         files/etc/uci-defaults/99-pt1570-fit \
-         files/etc/init.d/tyfza1-factory; do
+         files/etc/uci-defaults/99-pt1570-fit; do
   [ -f "$f" ] && ok "$f" || bad "缺 $f"
 done
+# WiFi / LED 资产只随 R10 发布：diy-part2 在非 R10 机型下会从 files/ 删掉它们
+if [ "$R10" = "1" ]; then
+  for f in files/etc/uci-defaults/96-pt1570-r10-leds \
+           files/etc/uci-defaults/97-pt1570-r10-wifi24 \
+           files/etc/uci-defaults/98-pt1570-r10-wifi-stability \
+           files/etc/init.d/tyfza1-factory \
+           files/etc/init.d/97-wifi-roaming; do
+    [ -f "$f" ] && ok "$f" || bad "缺 $f"
+  done
+else
+  ok "WiFi/LED 资产（96/97/98/tyfza1-factory/97-wifi-roaming）：$MODEL 非 R10，diy-part2 已移除，跳过"
+fi
 # 95 WAN 脚本只在 R10 下需要：非 R10 机型的上行 VLAN 未验证，diy-part2 会主动删除。
 if [ "$MODEL" = "youhua_pt1570_r10" ]; then
   [ -f files/etc/uci-defaults/95-pt1570-wan-default ] \
@@ -86,6 +97,7 @@ else
 fi
 
 # ---------------------------------------------------------------
+if [ "$R10" = "1" ]; then
 sec "3. 射频表完整性（70 张：RFE50 + RFE54 全量）"
 T=files/lib/firmware/realtek/tyfza1
 n=$(find "$T" -name '*.txt' | wc -l)
@@ -112,17 +124,33 @@ t5="$T/rtl8852ce/tssi-thermal-5g.bin"
 [ ! -f "$T/rtl8852ce/tssi-thermal-2g.bin" ] && [ ! -f "$T/rtl8192xbe/tssi-thermal-5g.bin" ] \
   && ok "TSSI 表未串位（2g 在 rtl8192xbe / 5g 在 rtl8852ce）" \
   || bad "TSSI 表放错目录（2g 只能 rtl8192xbe，5g 只能 rtl8852ce）"
+else
+  sec "3. 射频表完整性"
+  ok "非 R10 机型（$MODEL）：无无线，跳过射频表检查"
+fi
 
 # ---------------------------------------------------------------
 sec "4. 机型配置关键符号"
 CFG=configs/rtl9617c-generic.config
 for sym in CONFIG_TARGET_rtl9617c=y CONFIG_TARGET_ARCH_PACKAGES=\"aarch64_cortex-a53\" \
-           CONFIG_PACKAGE_fitblk=y CONFIG_PACKAGE_kmod-rtl-ax-ap=y \
+           CONFIG_PACKAGE_fitblk=y \
            CONFIG_PACKAGE_rtl9617c-pon-control=y \
            CONFIG_PACKAGE_luci-app-rtl9617c-pon=y CONFIG_PACKAGE_luci-ssl=y \
            CONFIG_PACKAGE_uhttpd=y CONFIG_PACKAGE_tailscale=y \
-           CONFIG_PACKAGE_wpad-mesh-openssl=y CONFIG_LUCI_LANG_zh_Hans=y; do
+           CONFIG_LUCI_LANG_zh_Hans=y; do
   grep -q "^${sym}$" "$CFG" && ok "$sym" || bad "$CFG 缺 $sym"
+done
+# 配置分层：WiFi / USB 包只能在 R10 专属文件里（H10 没有这些硬件）
+R10CFG=configs/rtl9617c-r10-wifi-usb.config
+test -f "$R10CFG" && ok "$R10CFG 在位" || bad "缺 $R10CFG"
+if grep -qE '^CONFIG_PACKAGE_(kmod-rtl-ax-ap|wpad-mesh-openssl|kmod-usb-storage|kmod-usb-storage-uas|kmod-fs-ext4|kmod-fs-vfat|kmod-nls-utf8)=y$' "$CFG"; then
+  bad "$CFG 含 WiFi/USB 包（应移到 $R10CFG）"
+else
+  ok "通用配置不含 WiFi/USB 包（由 diy-part2 按机型追加）"
+fi
+for sym in CONFIG_PACKAGE_kmod-rtl-ax-ap=y CONFIG_PACKAGE_wpad-mesh-openssl=y \
+           CONFIG_PACKAGE_kmod-usb-storage=y CONFIG_PACKAGE_kmod-fs-ext4=y; do
+  grep -q "^${sym}$" "$R10CFG" && ok "$R10CFG: $sym" || bad "$R10CFG 缺 $sym"
 done
 ! grep -q '^CONFIG_PACKAGE_uboot-envtools=y$' "$CFG" \
   && ok "uboot-envtools 未启用" || bad "uboot-envtools 必须关闭"
@@ -256,6 +284,7 @@ else
 fi
 
 # ---------------------------------------------------------------
+if [ "$R10" = "1" ]; then
 sec "5c. 无线默认值（2026-11-19 起完全对齐 ITB 原厂固件）"
 # 原厂 new-fit-4ge-20261119.itb 的 mac80211.uc 与上游逐行相同；SSID / 加密 /
 # 启用全部由原厂 uci-defaults 在首启生成，不再编译期改写生成器。
@@ -277,7 +306,7 @@ if [ -f "$D2" ]; then
   grep -qF "wireless.default_radio1.ssid=\"TYFZA1-" files/etc/uci-defaults/92-tyfza1-wifi-default 2>/dev/null \
     && ok "2.4G SSID = TYFZA1-xxxx（与原厂 ITB 一致）" \
     || bad "原厂 92 号脚本未设置 2.4G SSID"
-  grep -q '^CONFIG_PACKAGE_wpad-mesh-openssl=y$' configs/rtl9617c-generic.config 2>/dev/null \
+  grep -q '^CONFIG_PACKAGE_wpad-mesh-openssl=y$' configs/rtl9617c-r10-wifi-usb.config 2>/dev/null \
     && ok "wpad 变体 = wpad-mesh-openssl（与原厂 ITB 一致）" \
     || bad "配置未切到 wpad-mesh-openssl"
   W24=files/etc/uci-defaults/97-pt1570-r10-wifi24
@@ -319,6 +348,10 @@ if [ -f "$D2" ]; then
   grep -qF "|| exit 1" "$W92" 2>/dev/null \
     && ok "wifi-iface 未生成时返回 1 保留脚本重试" \
     || bad "92 号脚本缺时序重试保护"
+fi
+else
+  sec "5c. 无线默认值"
+  ok "非 R10 机型（$MODEL）：无无线，跳过 SSID/加密/兜底脚本检查"
 fi
 
 # ---------------------------------------------------------------
@@ -400,6 +433,7 @@ else
 fi
 
 # ---------------------------------------------------------------
+if [ "$R10" = "1" ]; then
 sec "6. WiFi 驱动 overlay 资产完整性"
 DRV=board/wifi/rtl_ax_ap
 if [ -d "$DRV" ]; then
@@ -439,8 +473,13 @@ if [ -d "$DRV" ]; then
 else
   bad "缺 $DRV（overlay 无从谈起）"
 fi
+else
+  sec "6. WiFi 驱动 overlay 资产"
+  ok "非 R10 机型（$MODEL）：不注入 rtl_ax_ap，跳过驱动资产检查"
+fi
 
 # ---------------------------------------------------------------
+if [ "$R10" = "1" ]; then
 sec "7. factory 校准 284 字节（WiFi -EINVAL 的根因修复）"
 INIT=files/etc/init.d/tyfza1-factory
 grep -q '284' "$INIT" \
@@ -452,6 +491,10 @@ grep -q '4096' scripts/patch-upstream.sh && {
   grep -qE '4096.*(284|= *284|-> 284)|284.*4096' scripts/patch-upstream.sh \
     && ok "patch-upstream 将包内 4096 改 284" || bad "patch-upstream 无 284 修补逻辑"
 } || ok "patch-upstream 不含 4096（无需修补）"
+else
+  sec "7. factory 校准"
+  ok "非 R10 机型（$MODEL）：镜像不含 tyfza1-factory，跳过 284 字节检查"
+fi
 
 # ---------------------------------------------------------------
 sec "7b. R10 端口命名与面板灯（2026-11-14 真机逐口验证的接线修正）"
@@ -464,8 +507,12 @@ fi
 grep -q '新树无 rtl9617c-xram.c' scripts/patch-upstream.sh \
   && ok "patch-upstream 对新树跳过 xram 补丁" \
   || bad "patch-upstream 仍硬依赖旧 rtl9617c-xram.c"
-test -f files/etc/uci-defaults/96-pt1570-r10-leds \
-  && ok "R10 面板灯纠正脚本在位" || bad "缺 96-pt1570-r10-leds"
+if [ "$R10" = "1" ]; then
+  test -f files/etc/uci-defaults/96-pt1570-r10-leds \
+    && ok "R10 面板灯纠正脚本在位" || bad "缺 96-pt1570-r10-leds"
+else
+  ok "非 R10 机型（$MODEL）：96 面板灯脚本不随镜像发布，跳过"
+fi
 if [ "$MODEL" = "youhua_pt1570_r10" ]; then
   grep -q 'lan0|"\$vlan_dev"' files/etc/uci-defaults/95-pt1570-wan-default \
     && ok "陈旧 wan=lan0 已纳入纠正白名单" || bad "95 脚本未覆盖陈旧 lan0 WAN"
@@ -498,6 +545,7 @@ grep -q 'PT1570_R10_UPGRADE_HOOK_GUARD' scripts/apply-board.sh \
   || bad "apply-board.sh 缺 pt1500-fip.sh 机型守护注入"
 
 # ---------------------------------------------------------------
+if [ "$R10" = "1" ]; then
 sec "7e. WiFi 校准文件链路（2026-11-18：缺 symlink = probe -ENOENT 无线全灭）"
 # 驱动 board-cal.h request_firmware 读 /lib/firmware/.../flash-calibration.bin，
 # 真文件由 tyfza1-factory(START=09) 开机生成在 /tmp，rootfs 里必须是符号链接
@@ -522,6 +570,10 @@ grep -q 'factory_fallback ' files/etc/init.d/tyfza1-factory \
   || bad "tyfza1-factory 缺 factory_fallback 兜底逻辑"
 sh -n files/etc/init.d/tyfza1-factory \
   && ok "tyfza1-factory 语法检查通过" || bad "tyfza1-factory 语法错误"
+else
+  sec "7e. WiFi 校准文件链路"
+  ok "非 R10 机型（$MODEL）：无无线校准，跳过 symlink/兜底检查"
+fi
 
 # ---------------------------------------------------------------
 sec "8. 源码树注入深度校验（可选，WRT=源码树时执行）"
@@ -542,6 +594,7 @@ if [ -n "${WRT:-}" ] && [ -d "$WRT/target/linux/rtl9617c" ]; then
        "$WRT/target/linux/rtl9617c/base-files/lib/upgrade/platform.sh" \
     && ok "RAMFS_COPY_BIN 已带 fitblk（新上游写作 'fitblk fit_check_sign'）" \
     || bad "RAMFS_COPY_BIN 缺 fitblk"
+  if [ "$R10" = "1" ]; then
   grep -q '^CONFIG_RTL_AX_AP=m$' "$WRT/target/linux/rtl9617c/config-6.18" \
     && ok "WRT 已注入 CONFIG_RTL_AX_AP=m" || bad "WRT 缺 CONFIG_RTL_AX_AP=m"
   # 2026-12-01：新上游 config-6.18 只留 CFG80211/MAC80211 主符号，子符号
@@ -562,6 +615,9 @@ if [ -n "${WRT:-}" ] && [ -d "$WRT/target/linux/rtl9617c" ]; then
       || { bad "WRT config-6.18 缺 '# $_s is not set'（syncconfig (NEW) 会挂）"; _miss=1; }
   done
   [ "$_miss" -eq 0 ] && ok "WRT config-6.18 所有 CFG80211/MAC80211 子符号已显式落位"
+  else
+    ok "WRT：$MODEL 非 R10，apply-board 未注入 WiFi 适配层（符合预期）"
+  fi
   grep -q '^CONFIG_UIMAGE_FIT_BLK=y$' "$WRT/target/linux/rtl9617c/config-6.18" \
     && ok "UIMAGE_FIT_BLK=y" || bad "缺 UIMAGE_FIT_BLK（root=/dev/fit0 挂不上）"
   grep -q '^CONFIG_MTD_ROOTFS_ROOT_DEV=y$' "$WRT/target/linux/generic/config-6.18" \
