@@ -175,6 +175,17 @@ if [ -n "${WRT:-}" ] && [ -d "$WRT/target/linux/rtl9617c" ]; then
     && ok "UIMAGE_FIT_BLK=y" || bad "缺 UIMAGE_FIT_BLK（root=/dev/fit0 挂不上）"
   grep -q '^CONFIG_MTD_ROOTFS_ROOT_DEV=y$' "$WRT/target/linux/generic/config-6.18" \
     && ok "MTD_ROOTFS_ROOT_DEV=y" || bad "缺 MTD_ROOTFS_ROOT_DEV"
+  # diy-part1 的 DTS 自洽补丁：上游 DTS 缺 root= 与 fitblk 门闩，必须补上，
+  # 否则固件刷进去挂根失败（2026-11-10 R10 真机踩过）。
+  DTS_H10="$WRT/target/linux/rtl9617c/dts/rtl9617c-pt1500-h10-2p5g.dts"
+  grep -q 'root=/dev/fit0' "$DTS_H10" \
+    && ok "H10 DTS bootargs 含 root=/dev/fit0" \
+    || bad "H10 DTS 缺 root=/dev/fit0（diy-part1 的 DTS 补丁没生效）"
+  grep -q 'rootwait' "$DTS_H10" \
+    && ok "H10 DTS bootargs 含 rootwait" || bad "H10 DTS 缺 rootwait"
+  grep -q 'u-boot,version' "$DTS_H10" \
+    && ok "H10 DTS 含 u-boot,version（fitblk 门闩）" \
+    || bad "H10 DTS 缺 u-boot,version（fitblk 不会注册 /dev/fit0）"
   # 单机型版不注入任何东西，源码树里不该出现我们的 patch/驱动
   ! test -d "$WRT/target/linux/rtl9617c/files-6.18/drivers/net/wireless/realtek/rtl_ax_ap" \
     && ok "未注入 rtl_ax_ap 驱动（符合单机型预期）" \

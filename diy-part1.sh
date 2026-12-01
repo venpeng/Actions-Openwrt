@@ -105,4 +105,48 @@ if root.is_dir():
 PY
 echo "feeds 去环完成：Config.in 全部保留（避免 source glob failed）"
 
+# ---- DTS 自洽补丁：给 /chosen 补 root= 与 u-boot,version ----
+# 上游 H10 DTS 的 bootargs 没有 root=，靠 bootloader 注入；但 2026-11-10 真机
+# （R10）证实 rtl9617c 的 U-Boot 不带 rootdisk/fitblk 逻辑，固件必须自洽：
+#   * root=/dev/fit0 rootwait —— 内核挂根，缺了直接 panic
+#   * u-boot,version          —— 内核 fitblk_init 的门闩，缺了它静默 return 0，
+#                                不注册 /dev/fit0（块设备名来自 FIT_DEVICE_PREFIX "fit"）
+# 根盘节点上游已有（ubi-volume-fit, volname="fit"），只需补这两项。
+python3 - "$WRT" <<'PY'
+import pathlib, re, sys
+
+p = pathlib.Path(sys.argv[1]) / 'target/linux/rtl9617c/dts/rtl9617c-pt1500-h10-2p5g.dts'
+if not p.exists():
+    sys.exit('ERROR: 找不到 %s（上游 DTS 改名了？）' % p)
+text = p.read_text(encoding='utf-8')
+changed = []
+
+# 1) bootargs 补齐 root= / rootwait / rootfstype
+m = re.search(r'(bootargs\s*=\s*")([^"]*)(")', text)
+if not m:
+    sys.exit('ERROR: %s 里找不到 bootargs' % p)
+args = m.group(2)
+need = [x for x in ('root=/dev/fit0', 'rootwait', 'rootfstype=squashfs') if x not in args]
+if need:
+    text = text[:m.start(2)] + (args + ' ' + ' '.join(need)).strip() + text[m.end(2):]
+    changed.append('bootargs += ' + ' '.join(need))
+
+# 2) chosen 里插 u-boot,version（值不参与判断，存在即可）
+if 'u-boot,version' not in text:
+    m = re.search(r'chosen\s*\{', text)
+    if not m:
+        sys.exit('ERROR: %s 里找不到 chosen' % p)
+    ins = ('\n\t\t/* fitblk 驱动用 u-boot,version 当门闩；值本身不参与判断。 */'
+           '\n\t\tu-boot,version = "2025.01";')
+    text = text[:m.end()] + ins + text[m.end():]
+    changed.append('u-boot,version')
+
+if changed:
+    p.write_text(text, encoding='utf-8', newline='\n')
+    print('  DTS 自洽补丁: ' + ', '.join(changed))
+else:
+    print('  DTS 自洽补丁: 已就位（幂等跳过）')
+PY
+echo "✅ H10 DTS: root=/dev/fit0 rootwait + u-boot,version 就位"
+
 echo "🎉 diy-part1.sh 完成"
