@@ -20,7 +20,7 @@ sec "1. 项目结构完整性"
 # GitHub 不在乎文件名，只要内容对即可 —— 按"目录里至少一个 yml"检查。
 WF=$(find .github/workflows -maxdepth 1 -name '*.yml' -o -maxdepth 1 -name '*.yaml' 2>/dev/null | head -1)
 for f in diy-part1.sh diy-part2.sh \
-         configs/youhua_pt1570-r10.config \
+         configs/rtl9617c-generic.config \
          scripts/apply-board.sh scripts/overlay-wifi-driver.sh \
          scripts/patch-upstream.sh scripts/verify-rf-tables.py \
          scripts/verify-fit-boot.py \
@@ -102,7 +102,7 @@ t5="$T/rtl8852ce/tssi-thermal-5g.bin"
 
 # ---------------------------------------------------------------
 sec "4. 机型配置关键符号"
-CFG=configs/youhua_pt1570-r10.config
+CFG=configs/rtl9617c-generic.config
 for sym in CONFIG_TARGET_rtl9617c=y CONFIG_TARGET_ARCH_PACKAGES=\"aarch64_cortex-a53\" \
            CONFIG_PACKAGE_fitblk=y CONFIG_PACKAGE_kmod-rtl-ax-ap=y \
            CONFIG_PACKAGE_rtl9617c-pon-control=y \
@@ -193,7 +193,7 @@ sec "5. workflow 结构与防回归"
 if [ -z "$WF" ]; then
   bad "没有 workflow 文件可检查"
 else
-grep -q 'configs/youhua_pt1570-r10.config' "$WF" \
+grep -q 'configs/rtl9617c-generic.config' "$WF" \
   && ok "引用机型配置" || bad "未引用机型配置"
 grep -q 'REPO_URL: https://github.com/crysister/rtl9617c-immortalwrt.git' "$WF" \
   && ok "上游已切到 crysister/rtl9617c-immortalwrt" \
@@ -264,7 +264,7 @@ if [ -f "$D2" ]; then
   grep -qF "wireless.default_radio1.ssid=\"TYFZA1-" files/etc/uci-defaults/92-tyfza1-wifi-default 2>/dev/null \
     && ok "2.4G SSID = TYFZA1-xxxx（与原厂 ITB 一致）" \
     || bad "原厂 92 号脚本未设置 2.4G SSID"
-  grep -q '^CONFIG_PACKAGE_wpad-mesh-openssl=y$' configs/youhua_pt1570-r10.config 2>/dev/null \
+  grep -q '^CONFIG_PACKAGE_wpad-mesh-openssl=y$' configs/rtl9617c-generic.config 2>/dev/null \
     && ok "wpad 变体 = wpad-mesh-openssl（与原厂 ITB 一致）" \
     || bad "配置未切到 wpad-mesh-openssl"
   W24=files/etc/uci-defaults/97-pt1570-r10-wifi24

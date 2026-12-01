@@ -283,7 +283,7 @@ jobs:
           set -e
           rm -f .config
           # 基础配置机型无关；具体编哪个机型由 TARGET_MODEL 在 diy-part2.sh 里定
-          cat "$GITHUB_WORKSPACE/configs/youhua_pt1570-r10.config" >> .config
+          cat "$GITHUB_WORKSPACE/configs/rtl9617c-generic.config" >> .config
           bash "$GITHUB_WORKSPACE/diy-part2.sh"
 
       # 射频表与驱动解析器强耦合，格式差一个空列真机就会 -EINVAL。

@@ -75,6 +75,12 @@
 非 R10 机型不会带本仓库的默认 WAN（`pon0.1101`）与面板灯纠正 —— 这些只在 R10 上验证过，
 硬套会直接不通网，所以 `diy-part2.sh` 会主动删掉。
 
+> **机型在哪定义**：`configs/` 只有一份 `rtl9617c-generic.config`（平台基础包集合，与机型无关）；
+> 具体编哪台由 `target_model` 决定 —— `diy-part2.sh` 会写入
+> `CONFIG_TARGET_rtl9617c_generic_DEVICE_<机型>=y` 和 `CONFIG_TARGET_PROFILE="DEVICE_<机型>"`，
+> 关掉其余机型，再做两次 `make defconfig` + 硬断言，保证 `.config` 里只剩所选那一台。
+> 所以**不需要**为每个机型准备一份 config 文件。
+
 ---
 
 ## 3. 刷机
@@ -167,7 +173,7 @@ checkout → CRLF 归一化 → 释放磁盘/装依赖 → 克隆上游(锁 comm
   且只在主题「未设置 / 仍是 argon、bootstrap」时才改，
   不覆盖用户手动选择的其它主题。Argon 仍可在「系统 → 语言和界面」切换。
   局域网服务（samba4 / vsftpd / upnp / wol）直接写进
-  `configs/youhua_pt1570-r10.config` 的 `CONFIG_PACKAGE_*`，由 `diy-part2` 第 6 节断言防丢包。
+  `configs/rtl9617c-generic.config` 的 `CONFIG_PACKAGE_*`，由 `diy-part2` 第 6 节断言防丢包。
 
 > ⚠️ GitHub 单仓库缓存配额 **10 GB**（LRU 淘汰）。四层缓存全量约 7–8 GB，正常够用。
 > 如果发现 dl 缓存老是被挤掉，优先调小 `CCACHE_MAXSIZE`（workflow 顶部 env，默认 1200M）。
@@ -292,7 +298,7 @@ SSH / LuCI 都仍可用。唯一需要真机确认的是：驱动起来后 `iw d
 ├── diy-part1.sh                    # feeds 之后、加载 .config 之前：往源码树"注入"
 ├── diy-part2.sh                    # 加载 .config 之后：默认值定制 + 两次 defconfig + 硬断言
 ├── configs/
-│   └── youhua_pt1570-r10.config     # 机型无关的基础包集合（机型由 target_model 决定）
+│   └── rtl9617c-generic.config      # 机型无关的基础包集合（机型由 target_model 决定）
 ├── files/                           # 原样覆盖进 rootfs
 │   ├── etc/init.d/tyfza1-factory            # factory 校准提取（必须精确 284 字节）
 │   ├── etc/init.d/97-wifi-roaming            # 原厂 11k/v 自愈脚本（随包保留，未 enable，不开机执行）
@@ -452,7 +458,7 @@ Actions 日志里 `Restore toolchain & host tools cache` 是否显示 `Cache res
 以及编译结束时的 `ccache stats` 里 `Hits / Misses` 比例（正常 ≥ 70%）。
 
 **Q：能不能加别的插件？**
-在 `configs/youhua_pt1570-r10.config` 里加 `CONFIG_PACKAGE_xxx=y`，并在 `diy-part2.sh`
+在 `configs/rtl9617c-generic.config` 里加 `CONFIG_PACKAGE_xxx=y`，并在 `diy-part2.sh`
 第 6 节的断言列表里补上同名符号 —— 否则 defconfig 静默丢包时你不会收到任何提示。
 
 ---
