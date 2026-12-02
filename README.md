@@ -92,7 +92,7 @@ sysupgrade -n /tmp/openwrt-...-youhua_pt1500_h10_2p5g-squashfs-sysupgrade-202612
   `diy-part1.sh` 只做 feeds 去环（qt5base / fwknop 两个会让 `make defconfig` 失败的递归依赖）。
 - **上游跟随 master**：Clone 只有一句 `git clone -b "$REPO_BRANCH" --single-branch --depth=1`，
   不指定 commit。每次实际用到的 commit 写进 `SOURCE_HASH` 与产物 `build-info`。
-- **两次 defconfig + 硬断言**：`diy-part2.sh` 先选中 H10、关掉上游同时定义的其它机型，
+- **两次 defconfig + 硬断言**：`diy-part2.sh` 固定选中 H10（target 是单 profile choice，一次只编一个机型），
   再对包集合、ccache、initramfs、FIT 内核符号逐项断言，任何一条失败立即终止。
 - **失败可读**：`make -j` 失败自动回退 `make -j1 V=s`，仍失败则把最后 120 行与
   `error:` / `No space left` / `Killed` 等关键行抓成 GitHub 注解，并上传 `build.log`。

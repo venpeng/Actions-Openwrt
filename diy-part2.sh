@@ -78,9 +78,8 @@ apply_extra_list() {
 }
 
 # ---- 机型：固定 PT1500-H10 --------------------------------------
-# 上游 image/Makefile 里可能定义多个机型，defconfig 会按默认值一起选中。
-# 这里只认 PROFILE 一个，其余在下方动态扫描关掉（不硬编码机型名，
-# 上游以后增减机型都不用改本脚本）。
+# 本仓库当前只服务这一个机型。以后要加机型，改这里的 PROFILE 与 configs/
+# 下的配置即可 —— target 是单 profile choice，一次只编一个。
 PROFILE=youhua_pt1500_h10_2p5g
 MODEL_LABEL="PT1500-H10"
 
@@ -254,18 +253,12 @@ for sym in rtl9617c-pon-control luci-app-rtl9617c-pon luci-app-rtl9617c-qos-v2 \
 done
 make defconfig
 
-# 只构建所选机型：defconfig 会把 target 的默认机型一起选中，多产出其它 itb。
-# 先补一次所选机型（defconfig 可能把它清成 not set），再关掉其余机型。
+# 只构建所选机型。
+# target 是单 profile choice（TARGET_MULTI_PROFILE 未开），选中一个就会自动取消
+# 其余设备项，不需要逐个"关掉别的机型"。这里只补一次符号 + 断言最终只选中 1 个，
+# 防止上游哪天打开多机型模式导致一次吐出多个 itb。
 grep -q "^CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y$" .config \
   || echo "CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y" >> .config
-# 动态扫描当前被选中的设备，关掉除 PROFILE 外的所有项
-OTHER_DEVICES=$(grep -oE '^CONFIG_TARGET_rtl9617c_generic_DEVICE_[A-Za-z0-9_]+=y' .config \
-  | sed 's/^CONFIG_TARGET_rtl9617c_generic_DEVICE_//; s/=y$//' || true)
-for d in $OTHER_DEVICES; do
-  [ "$d" = "$PROFILE" ] && continue
-  sed -i "s|^CONFIG_TARGET_rtl9617c_generic_DEVICE_${d}=y$|# CONFIG_TARGET_rtl9617c_generic_DEVICE_${d} is not set|" .config
-  echo "  关闭其它机型: $d"
-done
 n_dev=$(grep -cE '^CONFIG_TARGET_rtl9617c_generic_DEVICE_[A-Za-z0-9_]+=y$' .config || true)
 if [ "$n_dev" != "1" ]; then
   dev_diag
