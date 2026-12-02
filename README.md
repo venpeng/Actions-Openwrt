@@ -43,10 +43,9 @@
    | `extra_plugins` | `true` | 编译 `configs/extra-packages.config` 里的额外插件（30 项）；选 `false` 只编平台必需包，排查用 |
 
 3. 编译约 **1 小时**（命中 dl 缓存会明显更快）。产物在两处：
-   - **Release**：`pt1500-h10-2p5g`（滚动覆盖）下直接下载 `.itb`
-   - **Artifacts**：`pt1500-h10-fit-youhua_pt1500_h10_2p5g`（全套：固件 +
-     `config-*.config`（本次实际生效的 .config）+ `build-info.txt` + `sha256sums`）、
-     `sysupgrade-itb-youhua_pt1500_h10_2p5g`（只有刷机那一个）
+   - **Release**：`pt1500-h10-2p5g`（滚动覆盖），里面的 `.itb` 是裸文件，点开直接下，不用解压
+   - **Artifacts**：`pt1500-h10-fit-youhua_pt1500_h10_2p5g`（唯一一份，GitHub 下载会打成 zip）。
+     解压后含固件 + `config-*.config`（本次实际生效的 .config）+ `build-info.txt` + `sha256sums`
 
    `config-*.config` 是 defconfig 之后、真正参与编译的配置；想复现某次构建，
    拿它和 `build-info.txt` 里的 `SOURCE=` 那个 commit 一起就够了。

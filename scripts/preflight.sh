@@ -167,10 +167,10 @@ else
   # 产物保留上游默认文件名（不带时间戳）：Release 同名覆盖，不会堆积
   grep -q 'squashfs-sysupgrade\.itb' "$WF" \
     && ok "固件产物名用上游默认（无时间戳）" || bad "固件产物名异常"
-  # 上游 IMAGE_NAME 带 immortalwrt-<board>-<sub>- 前缀，artifact 路径必须用 * 通配
-  grep -qF '*${{ env.TARGET_MODEL }}-squashfs-sysupgrade.itb' "$WF" \
-    && ok "单固件 artifact 用通配前缀" \
-    || bad "单固件 artifact 路径写死了机型名（匹配不到 immortalwrt-<board>-<model>-...itb）"
+  # 只上传一份全套 artifact：单件 .itb 包与整套几乎同大小，纯冗余
+  ! grep -q 'name: sysupgrade-itb-' "$WF" \
+    && ok "artifact 只有一份全套（无冗余单件包）" \
+    || bad "仍在额外上传 sysupgrade-itb 单件 artifact"
   ! grep -q "date '+%Y%m%d-%H%M'" "$WF" \
     && ok "未对产物文件名加时间戳" || bad "仍在给产物文件名加时间戳"
   # Release 先传后删 + 护栏

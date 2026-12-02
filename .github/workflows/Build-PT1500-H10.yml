@@ -523,22 +523,10 @@ jobs:
           path: ${{ env.FIRMWARE }}
           retention-days: 30
 
-      # 单固件 artifact：只含刷机用的那一个 sysupgrade.itb（上游默认文件名）。
-      # 注意 GitHub 下载 artifact 时仍会套一层 zip，解压后即裸 itb；
-      # Release（tag 见 Generate release）里的 itb 是真正的不打包单文件。
-      - name: Upload firmware artifact (single sysupgrade.itb)
-        if: steps.organize.outputs.status == 'success'
-        # 这只是便利产物：找不到文件不应该让整个 job 失败（否则后面 Release 全被跳过）。
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: sysupgrade-itb-${{ env.TARGET_MODEL }}
-          # 上游产物名带 immortalwrt-<board>-<sub>- 前缀，例如
-          # immortalwrt-rtl9617c-generic-youhua_pt1500_h10_2p5g-squashfs-sysupgrade.itb，
-          # 所以前缀必须用 * 通配，不能写死成 ${TARGET_MODEL}-squashfs-sysupgrade.itb。
-          path: ${{ env.FIRMWARE }}/*${{ env.TARGET_MODEL }}-squashfs-sysupgrade.itb
-          if-no-files-found: warn
-          retention-days: 30
+      # 只上传一个 artifact（上面那个全套）。之前还有个只装 .itb 的
+      # sysupgrade-itb-*，但整套 44.7 MB 里 itb 本身就占 44.6 MB，
+      # 单件包几乎不省空间，纯冗余。要刷机直接下这个全套包，
+      # 或者去 Release 拿不打包的裸 .itb。
 
       - name: Upload build log (on failure)
         if: failure()
