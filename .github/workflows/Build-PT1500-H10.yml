@@ -157,6 +157,9 @@ jobs:
           git clone "$REPO_URL" -b "$REPO_BRANCH" --single-branch --depth=1 openwrt
           cd openwrt
           echo "SOURCE_HASH=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+          # 全 SHA 只进 build-info / Release 说明：短 SHA 给人看方便，
+          # 但真要靠它复现时，全 SHA 才不会因前缀重名挑错对象。
+          echo "SOURCE_FULL=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           ln -sfn "$BUILD_ROOT/openwrt" "$GITHUB_WORKSPACE/openwrt"
 
           test -f target/linux/rtl9617c/image/Makefile
@@ -238,7 +241,16 @@ jobs:
       - name: Update and install feeds
         working-directory: ${{ env.BUILD_ROOT }}/openwrt
         run: |
-          ./scripts/feeds update -a
+          set -e
+          # feeds 缓存是"整目录快照 + 增量 pull"。上游一旦 rebase / 强制推送，
+          # 缓存里的 .git 就指向已不存在的对象，增量更新会报
+          # "unable to read tree" / "couldn't find remote ref" 直接中断整次构建
+          # （Actions-Openwrt 的 acrh17 分支踩过）。这里失败即清空重拉一次。
+          if ! ./scripts/feeds update -a; then
+            echo "::warning::feeds update 增量失败（上游 rebase/强推？），清空 feeds 后全新拉取"
+            rm -rf feeds
+            ./scripts/feeds update -a
+          fi
           ./scripts/feeds install -a
           # Windows/9p 同步过的 feed 权限必须收敛，rpcd 拒绝 world-writable handler
           chmod -R go-w feeds/luci feeds/packages 2>/dev/null || true
@@ -464,10 +476,18 @@ jobs:
           else
             echo "::warning::未找到 Config-final.txt，产物里不会有 .config"
           fi
+          # 记录 feeds 各仓库的实际 commit：可复现的另一半在 feeds。
+          # 只记源码 SHA 不够——feeds 是浮动分支，内容天天在变，
+          # 源码 commit 相同但两天后编译，产物可能已经不同。
+          FEEDS_PINS=$(for d in "$BUILD_ROOT"/openwrt/feeds/*/; do
+            [ -d "$d/.git" ] || continue
+            printf '%s@%s ' "$(basename "$d")" "$(git -C "$d" rev-parse --short HEAD 2>/dev/null)"
+          done)
           {
             echo "MODEL=${TARGET_MODEL}"
-            echo "SOURCE=crysister/rtl9617c-immortalwrt@${SOURCE_HASH}"
-            echo "BRANCH=${REPO_BRANCH}"
+            echo "SOURCE=crysister/rtl9617c-immortalwrt@${SOURCE_FULL:-$SOURCE_HASH}"
+            echo "SOURCE_BRANCH=${REPO_BRANCH}"
+            echo "FEEDS=${FEEDS_PINS}"
             echo "EXTRA_PLUGINS=${EXTRA_PLUGINS}"
             echo "CONFIG_LINES=$(wc -l < "./config-${TARGET_MODEL}.config" 2>/dev/null || echo '?')"
             echo "BUILD_TIME=$(date '+%Y-%m-%d %H:%M:%S %Z')"

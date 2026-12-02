@@ -155,6 +155,13 @@ else
     && ok "产物附带最终 .config" || bad "workflow 未把 Config-final.txt 放进产物"
   grep -q 'build-info.txt' "$WF" \
     && ok "产物附带 build-info.txt" || bad "workflow 未生成 build-info.txt"
+  # 可复现性：源码要记全 SHA，feeds 要记各仓库 commit（feeds 是浮动分支）
+  grep -q 'SOURCE_FULL' "$WF" \
+    && ok "build-info 记录源码全 SHA" || bad "缺 SOURCE_FULL（短 SHA 复现易挑错）"
+  grep -q 'FEEDS=' "$WF" \
+    && ok "build-info 记录 feeds commit" || bad "build-info 未记录 feeds 版本"
+  grep -q 'rm -rf feeds' "$WF" \
+    && ok "feeds 增量失败有全量回退" || bad "feeds update 失败无回退（上游 rebase 会直接中断）"
   # 单固件 artifact 以 * 收尾（时间戳改名后仍能匹配）
   grep -q 'squashfs-sysupgrade\*\.itb' "$WF" \
     && ok "单固件 artifact 路径兼容时间戳改名" \
