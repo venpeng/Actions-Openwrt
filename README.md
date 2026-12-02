@@ -2,10 +2,6 @@
 
 友华 **PT1500-H10**（Realtek **RTL9617C**，2.5G PON）的 OpenWrt FIT 固件云编译仓库。
 
-> **本分支来源**：上游 CI 工程 [`lu-1991/PT1570-R10-CI`](https://github.com/lu-1991/PT1570-R10-CI)
-> （2026-12-01 原样合入，保留完整提交历史）。之后收敛为 **PT1500-H10 单机型**：
-> R10 / TYFZA1 / 4GE 的 DTS、WiFi 驱动、射频表、板级注入脚本全部移除。
-
 采用 P3TERX `Actions-OpenWrt` 的"定制层"思路：**本仓库不存 OpenWrt 源码**，只放
 包集合、rootfs 默认值和防回归断言；GitHub Actions 在 runner 上克隆上游源码、编译、校验、发布。
 
@@ -84,7 +80,7 @@ sysupgrade -n /tmp/openwrt-...-youhua_pt1500_h10_2p5g-squashfs-sysupgrade-202612
 | `anon_mount` | 关闭 —— FIT ABI 下只允许 `fit` / `rootfs_data`，防止把残留原厂 UBIFS 卷重放日志 |
 
 默认值都是"仅在仍是出厂默认时才改"，用户动过的项不会被覆盖（`FORCE=0`，
-见 `files/etc/uci-defaults/99-pt1570-fit`）。
+见 `files/etc/uci-defaults/99-pt1500-h10-fit`）。
 
 ---
 
@@ -140,7 +136,7 @@ Release 是滚动语义（tag 固定），而产物文件名带时间戳。上�
 │   ├── extra-packages.config        # 额外插件清单，受 extra_plugins 开关控制
 │   └── pt-1500-h10.reference.config # menuconfig 原始导出（存档对照，不参与构建）
 ├── files/
-│   └── etc/uci-defaults/99-pt1570-fit   # 首启兜底：时区 / 主机名 / NTP / anon_mount
+│   └── etc/uci-defaults/99-pt1500-h10-fit   # 首启兜底：时区 / 主机名 / NTP / anon_mount
 ├── scripts/
 │   ├── preflight.sh                # 编译前静态自检
 │   └── verify-fit-boot.py          # 产物 FIT 结构与 fit0 bootargs 校验
@@ -202,8 +198,6 @@ workflow 接线，不用等 CI。
 | 仓库 | [`crysister/rtl9617c-immortalwrt`](https://github.com/crysister/rtl9617c-immortalwrt) |
 | 分支 | `master`（默认取最新提交，不固定 commit） |
 | 基座 | ImmortalWrt + Linux 6.18；feeds 含 `crysister/rtl9617c-packages` |
-| CI 工程来源 | [`lu-1991/PT1570-R10-CI`](https://github.com/lu-1991/PT1570-R10-CI) |
 | Actions 模板 | [`P3TERX/Actions-OpenWrt`](https://github.com/P3TERX/Actions-OpenWrt) |
 
-> 本仓库的板级定制已全部随 R10/TYFZA1 一起移除，H10 的 DTS / LED / 网口 / 升级流程
-> 都来自上游，升级上游后建议按 §7 逐项复核。
+> H10 的 DTS / LED / 网口 / 升级流程都来自上游，升级上游后建议按 §7 逐项复核。

@@ -106,8 +106,8 @@ PY
 echo "feeds 去环完成：Config.in 全部保留（避免 source glob failed）"
 
 # ---- DTS 自洽补丁：给 /chosen 补 root= 与 u-boot,version ----
-# 上游 H10 DTS 的 bootargs 没有 root=，靠 bootloader 注入；但 2026-11-10 真机
-# （R10）证实 rtl9617c 的 U-Boot 不带 rootdisk/fitblk 逻辑，固件必须自洽：
+# 上游 H10 DTS 的 bootargs 没有 root=，靠 bootloader 注入；但真机验证表明
+# rtl9617c 的 U-Boot 不带 rootdisk/fitblk 逻辑，固件必须自洽：
 #   * root=/dev/fit0 rootwait —— 内核挂根，缺了直接 panic
 #   * u-boot,version          —— 内核 fitblk_init 的门闩，缺了它静默 return 0，
 #                                不注册 /dev/fit0（块设备名来自 FIT_DEVICE_PREFIX "fit"）

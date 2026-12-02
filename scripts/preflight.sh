@@ -20,11 +20,11 @@ WF=$(find .github/workflows -maxdepth 1 -name '*.yml' -o -maxdepth 1 -name '*.ya
 for f in diy-part1.sh diy-part2.sh \
          configs/pt-1500-h10.config configs/extra-packages.config \
          scripts/preflight.sh scripts/verify-fit-boot.py \
-         files/etc/uci-defaults/99-pt1570-fit; do
+         files/etc/uci-defaults/99-pt1500-h10-fit; do
   [ -f "$f" ] && ok "$f" || bad "缺 $f"
 done
 [ -n "$WF" ] && ok "workflow 文件: $WF" || bad "缺 .github/workflows/*.yml"
-# 单机型版：R10 / 4GE / tyfza1 的资产全部不该再出现
+# 单机型版：属于其它机型的板级资产不该再出现
 for gone in board files/lib/firmware files/etc/init.d files/etc/tyfza1 \
             configs/rtl9617c-r10-only.config \
             scripts/apply-board.sh scripts/overlay-wifi-driver.sh \
@@ -143,7 +143,7 @@ else
     && ok "diy 两段式已接入" || bad "diy 两段式缺失"
   ! grep -q 'Verify WiFi RF tables' "$WF" \
     && ok "无射频表校验步骤（H10 无无线）" || bad "workflow 仍有射频表校验"
-  grep -q 'dl 缓存\|dl cache\|pt1570-dl-' "$WF" \
+  grep -q 'dl 缓存\|dl cache\|pt1500h10-dl-' "$WF" \
     && ok "dl 缓存已启用" || bad "dl 缓存缺失"
   grep -q 'verify-fit-boot.py' "$WF" \
     && ok "产物可启动性校验已接入" || bad "缺 FIT 可启动性校验"
@@ -191,12 +191,12 @@ grep -q 'CONFIG_AUTOREBUILD is not set' diy-part2.sh \
 grep -q 'openwrt/.ccache' "$WF" \
   && ok "ccache 缓存路径含源码根 .ccache" || bad "ccache 缓存路径不对（rules.mk 用 TOPDIR/.ccache）"
 # 99 号脚本：board_name 必须是 H10 的真实值
-grep -q 'youhua,pt1500-h10-2p5g' files/etc/uci-defaults/99-pt1570-fit \
+grep -q 'youhua,pt1500-h10-2p5g' files/etc/uci-defaults/99-pt1500-h10-fit \
   && ok "99 号脚本 board_name = youhua,pt1500-h10-2p5g" \
   || bad "99 号脚本 board_name 不对（H10 匹配不到）"
-! grep -q 'youhua,pt1570' files/etc/uci-defaults/99-pt1570-fit \
-  && ok "99 号脚本无 R10 残留分支" || bad "99 号脚本仍有 R10 分支"
-sh -n files/etc/uci-defaults/99-pt1570-fit \
+! grep -q 'youhua,pt1570\|PT-1570\|pt-1570' files/etc/uci-defaults/99-pt1500-h10-fit \
+  && ok "99 号脚本无旧机型残留" || bad "99 号脚本仍有旧机型分支"
+sh -n files/etc/uci-defaults/99-pt1500-h10-fit \
   && ok "99 号脚本语法检查通过" || bad "99 号脚本语法错误"
 
 # ---------------------------------------------------------------
@@ -218,7 +218,7 @@ if [ -n "${WRT:-}" ] && [ -d "$WRT/target/linux/rtl9617c" ]; then
   grep -q '^CONFIG_MTD_ROOTFS_ROOT_DEV=y$' "$WRT/target/linux/generic/config-6.18" \
     && ok "MTD_ROOTFS_ROOT_DEV=y" || bad "缺 MTD_ROOTFS_ROOT_DEV"
   # diy-part1 的 DTS 自洽补丁：上游 DTS 缺 root= 与 fitblk 门闩，必须补上，
-  # 否则固件刷进去挂根失败（2026-11-10 R10 真机踩过）。
+  # 否则固件刷进去挂根失败（真机验证过）。
   DTS_H10="$WRT/target/linux/rtl9617c/dts/rtl9617c-pt1500-h10-2p5g.dts"
   grep -q 'root=/dev/fit0' "$DTS_H10" \
     && ok "H10 DTS bootargs 含 root=/dev/fit0" \

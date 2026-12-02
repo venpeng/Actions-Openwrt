@@ -191,10 +191,12 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ env.BUILD_ROOT }}/openwrt/dl
-          # 前缀沿用历史的 pt1570-r10-：只是缓存命名空间，不影响产物，
-          # 改名反而让已有 dl 缓存全部失效（要重新下载几百 MB 源码包）。
-          key: pt1570-r10-dl-${{ steps.resolve.outputs.week }}
-          restore-keys: pt1570-r10-dl-
+          # 命名空间统一为 pt1500h10-。restore-keys 里保留旧的 pt1570-r10- 前缀，
+          # 改名不会让已有 dl 缓存失效：首次仍命中旧条目，之后按新前缀写新的。
+          key: pt1500h10-dl-${{ steps.resolve.outputs.week }}
+          restore-keys: |
+            pt1500h10-dl-
+            pt1570-r10-dl-
 
       # 工具链 + host 工具：这两块是"每次都要重来"的固定开销，
       # 缓存后 make 会直接复用 staging_dir 里的二进制与 stamp，跳过重编。
@@ -207,8 +209,9 @@ jobs:
             ${{ env.BUILD_ROOT }}/openwrt/staging_dir/host
             ${{ env.BUILD_ROOT }}/openwrt/staging_dir/toolchain-*
             ${{ env.BUILD_ROOT }}/openwrt/build_dir/toolchain-*
-          key: pt1570-tc-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
+          key: pt1500h10-tc-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
           restore-keys: |
+            pt1500h10-tc-${{ env.SOURCE_HASH }}-
             pt1570-tc-${{ env.SOURCE_HASH }}-
 
       # ccache：内容寻址，配置只改 rootfs 时命中率极高（kernel / wpad / luci 都命中）
@@ -221,8 +224,9 @@ jobs:
             ${{ env.BUILD_ROOT }}/openwrt/.ccache
             ${{ env.BUILD_ROOT }}/openwrt/staging_dir/ccache
             ~/.ccache
-          key: pt1570-ccache-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
+          key: pt1500h10-ccache-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
           restore-keys: |
+            pt1500h10-ccache-${{ env.SOURCE_HASH }}-
             pt1570-ccache-${{ env.SOURCE_HASH }}-
 
       # feeds：整目录缓存，命中后 feeds update 只做增量 pull（几十秒）
@@ -232,8 +236,10 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ env.BUILD_ROOT }}/openwrt/feeds
-          key: pt1570-feeds-${{ env.SOURCE_HASH }}
-          restore-keys: pt1570-feeds-
+          key: pt1500h10-feeds-${{ env.SOURCE_HASH }}
+          restore-keys: |
+            pt1500h10-feeds-
+            pt1570-feeds-
 
       # =========================================================
       # 4. feeds → diy-part1 → files → diy-part2
@@ -270,7 +276,7 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ env.BUILD_ROOT }}/openwrt/feeds
-          key: pt1570-feeds-${{ env.SOURCE_HASH }}
+          key: pt1500h10-feeds-${{ env.SOURCE_HASH }}
 
       - name: Apply custom rootfs files
         run: |
@@ -355,7 +361,7 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ env.BUILD_ROOT }}/openwrt/dl
-          key: pt1570-r10-dl-${{ steps.resolve.outputs.week }}
+          key: pt1500h10-dl-${{ steps.resolve.outputs.week }}
 
       # 工具链/ccache 只在"没命中"时上传：命中过就不必再压一遍（cache 不可覆盖）
       - name: Save toolchain & host tools cache
@@ -367,7 +373,7 @@ jobs:
             ${{ env.BUILD_ROOT }}/openwrt/staging_dir/host
             ${{ env.BUILD_ROOT }}/openwrt/staging_dir/toolchain-*
             ${{ env.BUILD_ROOT }}/openwrt/build_dir/toolchain-*
-          key: pt1570-tc-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
+          key: pt1500h10-tc-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
 
       - name: Save ccache
         if: steps.compile.outputs.status == 'success' && steps.ccache_restore.outputs.cache-hit != 'true'
@@ -378,7 +384,7 @@ jobs:
             ${{ env.BUILD_ROOT }}/openwrt/.ccache
             ${{ env.BUILD_ROOT }}/openwrt/staging_dir/ccache
             ~/.ccache
-          key: pt1570-ccache-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
+          key: pt1500h10-ccache-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
 
       # =========================================================
       # 6. 产物校验：files/ 逐文件比对 rootfs + sysupgrade 可启动性
