@@ -48,8 +48,12 @@
 
 3. 编译约 **1 小时**（命中 dl 缓存会明显更快）。产物在两处：
    - **Release**：`pt1500-h10-2p5g`（滚动覆盖）下直接下载 `.itb`
-   - **Artifacts**：`pt1500-h10-fit-youhua_pt1500_h10_2p5g`（全套，含 sha256sums）、
+   - **Artifacts**：`pt1500-h10-fit-youhua_pt1500_h10_2p5g`（全套：固件 +
+     `config-*.config`（本次实际生效的 .config）+ `build-info.txt` + `sha256sums`）、
      `sysupgrade-itb-youhua_pt1500_h10_2p5g`（只有刷机那一个）
+
+   `config-*.config` 是 defconfig 之后、真正参与编译的配置；想复现某次构建，
+   拿它和 `build-info.txt` 里的 `SOURCE=` 那个 commit 一起就够了。
 
 ---
 

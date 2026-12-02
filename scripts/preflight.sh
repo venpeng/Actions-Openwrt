@@ -150,6 +150,11 @@ else
     && ok "workflow 给 rootfs 脚本补执行权限" || bad "workflow 未 chmod rootfs 脚本"
   grep -q 'ROOTFS_EXEC_OK' "$WF" \
     && ok "镜像内脚本权限断言在位" || bad "缺 ROOTFS_EXEC_OK 权限断言"
+  # 产物必须附上本次实际生效的 .config 与构建元信息（排查/复现都靠它）
+  grep -q 'Config-final.txt' "$WF" \
+    && ok "产物附带最终 .config" || bad "workflow 未把 Config-final.txt 放进产物"
+  grep -q 'build-info.txt' "$WF" \
+    && ok "产物附带 build-info.txt" || bad "workflow 未生成 build-info.txt"
   # 单固件 artifact 以 * 收尾（时间戳改名后仍能匹配）
   grep -q 'squashfs-sysupgrade\*\.itb' "$WF" \
     && ok "单固件 artifact 路径兼容时间戳改名" \
