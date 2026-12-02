@@ -299,14 +299,16 @@ fi
 for sym in rtl9617c-pon-control luci-app-rtl9617c-pon luci-app-rtl9617c-qos-v2 \
            luci-ssl uhttpd fitblk tailscale \
            luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn \
-           luci-theme-argon luci-i18n-argon-config-zh-cn; do
+           luci-theme-argon luci-theme-bootstrap luci-i18n-argon-config-zh-cn; do
   grep -q "^CONFIG_PACKAGE_${sym}=y$" .config \
     || fail "$sym 在两次 defconfig 后被丢弃"
   echo "  OK   $sym"
 done
-# 主题只用 feed 自带的 Argon（PKG_PROVIDES luci-app-argon-config，
-# 不再单独断言这个虚拟名）；默认主题由 feed 的 95-rtl9617c-argon 设定。
-echo "  OK   argon 主题（默认，feed 自带）"
+# 主题两个都常驻基础配置（UI 基础设施，不随 extra_plugins 增减）：
+# argon 包自带 30_luci-theme-argon，首次启动把 luci.main.mediaurlbase 设为
+# /luci-static/argon —— 默认主题就是 argon；bootstrap 作为可切换的备用主题。
+# 注意 argon 的 PKG_PROVIDES=luci-app-argon-config 是虚拟名，不单独断言。
+echo "  OK   argon（默认）+ bootstrap 双主题"
 
 # ---- 额外插件：按开关方向硬校验 ----
 # 开关打开：清单里每一项都必须在（缺一个就说明 feeds 里没有该包，或依赖断了）

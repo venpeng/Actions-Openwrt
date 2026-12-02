@@ -75,10 +75,12 @@ done
 grep -qE '^CONFIG_TARGET_rtl9617c_generic_DEVICE_.+=y$' "$CFG" \
   && bad "$CFG 写死了机型（应由 diy-part2 选中 H10）" \
   || ok "配置文件不含 DEVICE_* 选择"
-# 主题只用 Argon
+# 主题：argon（默认）+ bootstrap 都常驻基础配置
 grep -q '^CONFIG_PACKAGE_luci-theme-argon=y$' "$CFG" \
   && grep -q '^CONFIG_PACKAGE_luci-i18n-argon-config-zh-cn=y$' "$CFG" \
-  && ok "argon 主题 + 中文语言包已开" || bad "$CFG 缺 argon 主题/语言包"
+  && grep -q '^CONFIG_PACKAGE_luci-theme-bootstrap=y$' "$CFG" \
+  && ok "argon（默认）+ bootstrap 双主题 + 中文语言包" \
+  || bad "$CFG 缺主题或 argon 中文语言包"
 ! grep -q '^CONFIG_PACKAGE_luci-app-argon-config=y$' "$CFG" \
   && ok "未写 argon-config 虚拟包（由主题 PROVIDES）" \
   || bad "$CFG 仍写 luci-app-argon-config=y（虚拟名会被 defconfig 丢）"

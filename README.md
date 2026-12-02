@@ -44,7 +44,7 @@
    | `upload_release` | `true` | 发布到固定 tag `pt1500-h10-2p5g` 的滚动 Release |
    | `prune_release` | `true` | 发布后删除该 Release 里不属于本次产物的旧附件 |
    | `build_initramfs` | `false` | 额外构建 initramfs 恢复镜像（+约 8 分钟，救砖用） |
-   | `extra_plugins` | `true` | 编译 `configs/extra-packages.config` 里的额外插件（31 项）；选 `false` 只编平台必需包，排查用 |
+   | `extra_plugins` | `true` | 编译 `configs/extra-packages.config` 里的额外插件（30 项）；选 `false` 只编平台必需包，排查用 |
 
 3. 编译约 **1 小时**（命中 dl 缓存会明显更快）。产物在两处：
    - **Release**：`pt1500-h10-2p5g`（滚动覆盖）下直接下载 `.itb`
