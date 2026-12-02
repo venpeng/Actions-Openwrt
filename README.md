@@ -55,12 +55,13 @@
 
 ## 3. 刷机
 
-**用 `youhua_pt1500_h10_2p5g-squashfs-sysupgrade.itb`，不要用 `initramfs-recovery`**（后者跑在
+**用 `immortalwrt-rtl9617c-generic-youhua_pt1500_h10_2p5g-squashfs-sysupgrade.itb`，不要用
+`initramfs-recovery`**（后者跑在
 内存里，重启即失、配置不保存，只适合救砖/试启动）。
 
 ```sh
 # 路由器上（或 LuCI → 系统 → 备份/刷写固件）
-sysupgrade -n /tmp/youhua_pt1500_h10_2p5g-squashfs-sysupgrade.itb
+sysupgrade -n /tmp/immortalwrt-rtl9617c-generic-youhua_pt1500_h10_2p5g-squashfs-sysupgrade.itb
 ```
 
 产物用上游默认文件名，不带时间戳；编译时间写在 Release 说明与 `build-info.txt` 里。

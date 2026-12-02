@@ -533,7 +533,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sysupgrade-itb-${{ env.TARGET_MODEL }}
-          path: ${{ env.FIRMWARE }}/${{ env.TARGET_MODEL }}-squashfs-sysupgrade.itb
+          # 上游产物名带 immortalwrt-<board>-<sub>- 前缀，例如
+          # immortalwrt-rtl9617c-generic-youhua_pt1500_h10_2p5g-squashfs-sysupgrade.itb，
+          # 所以前缀必须用 * 通配，不能写死成 ${TARGET_MODEL}-squashfs-sysupgrade.itb。
+          path: ${{ env.FIRMWARE }}/*${{ env.TARGET_MODEL }}-squashfs-sysupgrade.itb
           if-no-files-found: warn
           retention-days: 30
 
@@ -569,7 +572,7 @@ jobs:
             (cd "$FIRMWARE" && sha256sum * 2>/dev/null | grep -v sha256sums)
             echo '```'
             echo ""
-            echo "> 刷入请用 \`${TARGET_MODEL}-squashfs-sysupgrade.itb\`（不要用 initramfs-recovery，"
+            echo "> 刷入请用 \`*-${TARGET_MODEL}-squashfs-sysupgrade.itb\`（不要用 initramfs-recovery，"
             echo "> 那是内存态恢复镜像，重启即失）。启动串口出现"
             echo "> \`mapped 1 uImage.FIT filesystem sub-image as /dev/fit0\` 即为正常。"
             echo ""
