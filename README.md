@@ -169,10 +169,10 @@ H10 没有无线硬件（DTS 里没有 `pcie` / `wifi` 节点），固件里也�
 先看这个插件要不要受 `extra_plugins` 开关控制：
 
 - **要（大多数情况）** → 加进 `configs/extra-packages.config`，一行一个符号，依赖包也一起写。
-  `diy-part2.sh` 在 defconfig 前按开关写入，第 8 节会逐项校验；开关打开时丢包会直接报错，
+  `diy-part2.sh` 在 defconfig 前按开关写入，第 7 节会逐项校验；开关打开时丢包会直接报错，
   开关关闭时残留 `=y` 也会报错。
 - **不要（平台必需，任何情况都要进固件）** → 加进 `configs/pt-1500-h10.config`，
-  并在 `diy-part2.sh` 第 8 节的必需符号断言列表里补上同名符号。
+  并在 `diy-part2.sh` 第 7 节的必需符号断言列表里补上同名符号。
 
 可开关的插件不要写进基础配置 —— `scripts/preflight.sh` 会报「清单与基础配置重叠」。
 改动后先本地跑 `bash scripts/preflight.sh`，它会检查清单项数、重叠、开关变量、
@@ -181,7 +181,7 @@ workflow 接线，不用等 CI。
 **Q：插件的中文界面怎么来的？**
 基础配置里 `CONFIG_LUCI_LANG_zh_Hans=y`，`luci.mk` 的
 `luci-i18n-<app>-<lang>` 包 `DEFAULT:=LUCI_LANG_<lang>`，所以只要宿主插件被选中，
-对应中文包会自动打开，不用在清单里逐个写。`diy-part2.sh` 第 8 节会打印
+对应中文包会自动打开，不用在清单里逐个写。`diy-part2.sh` 第 7 节会打印
 「中文语言包：N 个」，额外插件开启时 N 应 ≥ 8；少于这个数说明总开关没生效。
 
 **Q：上游 master 前进导致编译失败怎么办？**

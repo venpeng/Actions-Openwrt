@@ -87,7 +87,6 @@ WRT_IP="${WRT_IP:-192.168.1.1}"
 WRT_NAME="${WRT_NAME:-$MODEL_LABEL}"
 WRT_TZ="${WRT_TZ:-<+08>-8}"
 WRT_ZONENAME="${WRT_ZONENAME:-Asia/Shanghai}"
-FW_AUTHOR="${FW_AUTHOR:-lu-1991}"
 echo "TARGET_MODEL=$PROFILE (hostname=$MODEL_LABEL)"
 
 CFG="package/base-files/files/bin/config_generate"
@@ -96,7 +95,7 @@ echo "=========================================="
 echo "diy-part2: 默认值定制 + 配置定型"
 echo "=========================================="
 
-echo "---- [1/8] config_generate 默认值 ----"
+echo "---- [1/7] config_generate 默认值 ----"
 # ---- 1. config_generate 默认值 ----
 if [ -f "$CFG" ]; then
   sed -i "s/192\.168\.[0-9]*\.[0-9]*/$WRT_IP/g" "$CFG"
@@ -113,7 +112,7 @@ else
   echo "::warning::未找到 $CFG，跳过默认值修改"
 fi
 
-echo "---- [2/8] apk 源声明 ----"
+echo "---- [2/7] apk 源声明 ----"
 # ---- 2. apk 源声明 ----
 mkdir -p files/etc/apk/repositories.d
 {
@@ -122,40 +121,20 @@ mkdir -p files/etc/apk/repositories.d
 } > files/etc/apk/repositories.d/distfeeds.list
 echo "✅ distfeeds.list 已生成"
 
-echo "---- [3/8] 固件版本号 ----"
-# ---- 3. 固件版本号：追加作者与构建时间 ----
-FW_BUILD_TIME="${FW_BUILD_TIME:-$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M')}"
-DESC_BODY='%D %V %C'
-FW_DESC_SUFFIX="${FW_DESC_SUFFIX:-· ${FW_AUTHOR} · ${FW_BUILD_TIME}}"
-FW_DESC_LINE="DISTRIB_DESCRIPTION='${DESC_BODY} ${FW_DESC_SUFFIX}'"
-OSREL_LINE="OPENWRT_RELEASE=\"${DESC_BODY} ${FW_DESC_SUFFIX}\""
-export FW_DESC_LINE OSREL_LINE
-for f in package/base-files/files/etc/openwrt_release \
-         package/base-files/files/usr/lib/os-release; do
-  if [ -f "$f" ]; then
-    if [ "${f##*/}" = "openwrt_release" ]; then
-      perl -i -pe 's/^DISTRIB_DESCRIPTION=.*/$ENV{FW_DESC_LINE}/' "$f"
-    else
-      perl -i -pe 's/^OPENWRT_RELEASE=.*/$ENV{OSREL_LINE}/' "$f"
-    fi
-    echo "✅ 版本号模板已更新: $f"
-  fi
-done
-
-echo "---- [4/8] 机型 profile ----"
-# ---- 4. 机型 profile 双保险 ----
+echo "---- [3/7] 机型 profile ----"
+# ---- 3. 机型 profile 双保险 ----
 grep -q "^CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y$" .config || \
   echo "CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y" >> .config
 
-echo "---- [5/8] ccache / initramfs ----"
-# ---- 4b. 编译加速（ccache）与镜像范围（initramfs） ----
+echo "---- [4/7] ccache / initramfs ----"
+# ---- 4. 编译加速（ccache）与镜像范围（initramfs） ----
 # ccache 的开关在上游 config/Config-devel.in 里是：
 #     menuconfig DEVEL
 #     config CCACHE
 #         bool "Use ccache" if DEVEL        <-- 有 "if DEVEL"
 # 也就是说 DEVEL=n 时该符号**不可见**，Kconfig 会把它强制回默认值 n，
 # .config 里写的 CONFIG_CCACHE=y 会被 defconfig 改写成 "# ... is not set"。
-# 2026-11-14 实测：只写 CCACHE=y 时，下面第 8 节的断言直接失败（job 25 秒退出）。
+# 2026-11-14 实测：只写 CCACHE=y 时，下面第 7 节的断言直接失败（job 25 秒退出）。
 # 所以必须同时打开 DEVEL —— 它只是让"开发者选项"可见，不改默认产物。
 sed -i '/^# CONFIG_DEVEL is not set$/d; /^CONFIG_DEVEL=/d' .config
 echo "CONFIG_DEVEL=y" >> .config
@@ -181,10 +160,10 @@ else
   echo "✅ initramfs-recovery: 跳过（仅出 sysupgrade.itb）"
 fi
 
-echo "---- [6/8] 额外插件（extra_plugins=${EXTRA_PLUGINS}） ----"
+echo "---- [5/7] 额外插件（extra_plugins=${EXTRA_PLUGINS}） ----"
 # ---- 5. 额外插件：按开关把清单写进 .config（defconfig 之前） ----
 # 必须放在 defconfig 之前：写进去的符号要被 defconfig 解析依赖，
-# 依赖不满足的会被丢掉，随后第 8 节会把它报出来。
+# 依赖不满足的会被丢掉，随后第 7 节会把它报出来。
 [ -f "$EXTRA_FILE" ] || fail "额外插件清单不存在: $EXTRA_FILE"
 n_extra=$(grep -cE '^CONFIG_' "$EXTRA_FILE")
 if [ "$EXTRA_PLUGINS" = "true" ]; then
@@ -197,8 +176,8 @@ else
   fail "extra_plugins 只接受 true / false，当前是 <${EXTRA_PLUGINS}>"
 fi
 
-echo "---- [7/8] 两次 defconfig（最慢的一步） ----"
-# ---- 5. 两次 defconfig + 丢包重新断言 ----
+echo "---- [6/7] 两次 defconfig（最慢的一步） ----"
+# ---- 6. 两次 defconfig + 丢包重新断言 ----
 # uboot-envtools 的 host fw_printenv 在此 target 会挂，必须保持关闭
 sed -i 's|^CONFIG_PACKAGE_uboot-envtools=y|# CONFIG_PACKAGE_uboot-envtools is not set|' .config
 
@@ -265,8 +244,8 @@ if [ "$n_dev" != "1" ]; then
   fail "启用了 $n_dev 个机型，必须只有 $PROFILE"
 fi
 
-echo "---- [8/8] 硬断言 ----"
-# ---- 6. 硬断言（任何一条失败都说明配置被破坏，提前终止而不是编两小时后炸）----
+echo "---- [7/7] 硬断言 ----"
+# ---- 7. 硬断言（任何一条失败都说明配置被破坏，提前终止而不是编两小时后炸）----
 echo "===== hard assertions ====="
 # 虚拟包防御：miniupnpd 只有 PROVIDES，写裸名必被 defconfig 丢弃
 ! grep -q '^CONFIG_PACKAGE_miniupnpd=y$' .config \
