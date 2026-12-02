@@ -78,10 +78,10 @@ apply_extra_list() {
 }
 
 # ---- 机型：固定 PT1500-H10 --------------------------------------
-# 上游 image/Makefile 里还有一个 tianyi_tyfza1_2p5g，defconfig 可能一起选中，
-# 这里把它关掉，保证只产出 H10 的 itb。
+# 上游 image/Makefile 里可能定义多个机型，defconfig 会按默认值一起选中。
+# 这里只认 PROFILE 一个，其余在下方动态扫描关掉（不硬编码机型名，
+# 上游以后增减机型都不用改本脚本）。
 PROFILE=youhua_pt1500_h10_2p5g
-ALL_DEVICES="youhua_pt1500_h10_2p5g tianyi_tyfza1_2p5g"
 MODEL_LABEL="PT1500-H10"
 
 WRT_IP="${WRT_IP:-192.168.1.1}"
@@ -258,9 +258,13 @@ make defconfig
 # 先补一次所选机型（defconfig 可能把它清成 not set），再关掉其余机型。
 grep -q "^CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y$" .config \
   || echo "CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y" >> .config
-for d in $ALL_DEVICES; do
+# 动态扫描当前被选中的设备，关掉除 PROFILE 外的所有项
+OTHER_DEVICES=$(grep -oE '^CONFIG_TARGET_rtl9617c_generic_DEVICE_[A-Za-z0-9_]+=y' .config \
+  | sed 's/^CONFIG_TARGET_rtl9617c_generic_DEVICE_//; s/=y$//' || true)
+for d in $OTHER_DEVICES; do
   [ "$d" = "$PROFILE" ] && continue
   sed -i "s|^CONFIG_TARGET_rtl9617c_generic_DEVICE_${d}=y$|# CONFIG_TARGET_rtl9617c_generic_DEVICE_${d} is not set|" .config
+  echo "  关闭其它机型: $d"
 done
 n_dev=$(grep -cE '^CONFIG_TARGET_rtl9617c_generic_DEVICE_[A-Za-z0-9_]+=y$' .config || true)
 if [ "$n_dev" != "1" ]; then

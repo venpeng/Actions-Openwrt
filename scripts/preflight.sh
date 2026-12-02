@@ -25,7 +25,7 @@ for f in diy-part1.sh diy-part2.sh \
 done
 [ -n "$WF" ] && ok "workflow 文件: $WF" || bad "缺 .github/workflows/*.yml"
 # 单机型版：属于其它机型的板级资产不该再出现
-for gone in board files/lib/firmware files/etc/init.d files/etc/tyfza1 \
+for gone in board files/lib/firmware files/etc/init.d \
             configs/rtl9617c-r10-only.config \
             scripts/apply-board.sh scripts/overlay-wifi-driver.sh \
             scripts/patch-upstream.sh scripts/verify-rf-tables.py; do

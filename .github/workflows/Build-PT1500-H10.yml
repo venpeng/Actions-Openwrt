@@ -419,7 +419,7 @@ jobs:
           # 校准提取尺寸断言：驱动按 sizeof(struct rtl_ax_board_cal)=284 严格校验，
           # 4096 整块提取会让 probe 直接 -EINVAL（真机已验证，这次无线全无的根因）。
           # 防止旧版脚本混进镜像：284 必须在，4096 提取绝不允许出现。
-          print("FACTORY_BLOB: 跳过（H10 无 WiFi，镜像不含 tyfza1-factory）")
+          print("FACTORY_BLOB: 跳过（H10 无 WiFi，镜像不含天线校准分区）")
           bad_perm = []
           for f in files:
               rel = str(f.relative_to(assets))
@@ -463,13 +463,14 @@ jobs:
         run: |
           cd "$BUILD_ROOT"/openwrt/bin/targets/*/*
           rm -rf packages
-          # 防御：若其它机型仍被构建出来，产物里会混入非所选机型的 itb，
-          # 用户极易刷错。只保留 TARGET_MODEL 的产物，其余一律丢弃。
+          # 防御：若其它机型仍被构建出来，产物里会混入非所选机型的固件，
+          # 用户极易刷错。只保留含 TARGET_MODEL 的文件，其它机型的 .itb/.bin 一律丢弃
+          # （用后缀判断而不是写死机型名：上游增减机型都不用改这里）。
           for f in *; do
             [ -f "$f" ] || continue
             case "$f" in
               *"${TARGET_MODEL}"*) continue ;;
-              *youhua_pt1500_h10_2p5g*|*tianyi_tyfza1_2p5g*)
+              *.itb|*.bin)
                 echo "drop 非所选机型($TARGET_MODEL)产物: $f"; rm -f -- "$f" ;;
             esac
           done
