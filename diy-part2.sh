@@ -336,6 +336,19 @@ else
   [ -z "$leak_extra" ] || fail "extra_plugins=false，但以下包仍为 y:${leak_extra}"
   echo "  OK   额外插件 ${n_list} 项已全部关闭"
 fi
+
+# ---- 中文语言包 ----
+# luci.mk 里 luci-i18n-<app>-<lang> 的 DEFAULT:=LUCI_LANG_<lang>，
+# 只要 CONFIG_LUCI_LANG_zh_Hans=y，宿主被选中时中文包会自动打开，无需逐个写死。
+# 这里把结果打出来，等于对"中文界面是否完整"做一次可见确认（也防止有人
+# 哪次重新导出配置把 LUCI_LANG 关掉却没人发现）。
+n_zh=$(grep -cE '^CONFIG_PACKAGE_luci-i18n-[A-Za-z0-9_-]+-zh-cn=y$' .config || true)
+echo "  中文语言包：${n_zh} 个"
+grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config \
+  || fail "luci-i18n-base-zh-cn 未启用，LuCI 基础界面会是英文"
+if [ "$EXTRA_PLUGINS" = "true" ] && [ "$n_zh" -lt 8 ]; then
+  echo "::warning::中文语言包只有 ${n_zh} 个（额外插件开启时预期 >=8），检查 defconfig 后 CONFIG_LUCI_LANG_zh_Hans 是否仍为 y"
+fi
 grep -q '^# CONFIG_PACKAGE_uboot-envtools is not set$' .config \
   || fail "uboot-envtools 必须关闭"
 echo "  OK   uboot-envtools disabled"

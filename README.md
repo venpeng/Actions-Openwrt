@@ -182,6 +182,12 @@ H10 没有无线硬件（DTS 里没有 `pcie` / `wifi` 节点），固件里也�
 改动后先本地跑 `bash scripts/preflight.sh`，它会检查清单项数、重叠、开关变量、
 workflow 接线，不用等 CI。
 
+**Q：插件的中文界面怎么来的？**
+基础配置里 `CONFIG_LUCI_LANG_zh_Hans=y`，`luci.mk` 的
+`luci-i18n-<app>-<lang>` 包 `DEFAULT:=LUCI_LANG_<lang>`，所以只要宿主插件被选中，
+对应中文包会自动打开，不用在清单里逐个写。`diy-part2.sh` 第 8 节会打印
+「中文语言包：N 个」，额外插件开启时 N 应 ≥ 8；少于这个数说明总开关没生效。
+
 **Q：上游 master 前进导致编译失败怎么办？**
 先看 `diy-part1.sh` 的去环逻辑是否还匹配 feeds 结构，再看 `diy-part2.sh` 的断言是否
 指向已改名的符号。需要复现某次成功构建时，在 `source_branch` 里填当时 `build-info`
