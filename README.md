@@ -44,6 +44,7 @@
    | `upload_release` | `true` | 发布到固定 tag `pt1500-h10-2p5g` 的滚动 Release |
    | `prune_release` | `true` | 发布后删除该 Release 里不属于本次产物的旧附件 |
    | `build_initramfs` | `false` | 额外构建 initramfs 恢复镜像（+约 8 分钟，救砖用） |
+   | `extra_plugins` | `true` | 编译 `configs/extra-packages.config` 里的额外插件（31 项）；选 `false` 只编平台必需包，排查用 |
 
 3. 编译约 **1 小时**（命中 dl 缓存会明显更快）。产物在两处：
    - **Release**：`pt1500-h10-2p5g`（滚动覆盖）下直接下载 `.itb`
@@ -131,7 +132,9 @@ Release 是滚动语义（tag 固定），而产物文件名带时间戳。上�
 ├── diy-part1.sh                    # feeds 之后、加载 .config 之前：feeds 去环（唯一的"注入"）
 ├── diy-part2.sh                    # 加载 .config 之后：默认值 + 两次 defconfig + 硬断言
 ├── configs/
-│   └── rtl9617c-generic.config      # 包集合（机型固定，不含 DEVICE_*）
+│   ├── pt-1500-h10.config           # 基础配置：只含平台必需包（机型由 diy-part2 选中）
+│   ├── extra-packages.config        # 额外插件清单，受 extra_plugins 开关控制
+│   └── pt-1500-h10.reference.config # menuconfig 原始导出（存档对照，不参与构建）
 ├── files/
 │   └── etc/uci-defaults/99-pt1570-fit   # 首启兜底：时区 / 主机名 / NTP / anon_mount
 ├── scripts/
@@ -163,8 +166,17 @@ H10 没有无线硬件（DTS 里没有 `pcie` / `wifi` 节点），固件里也�
 `upnp`（端口映射）和 `wol`（网络唤醒）与存储无关，保留。
 
 **Q：能加插件吗？**
-在 `configs/rtl9617c-generic.config` 里加 `CONFIG_PACKAGE_xxx=y`，并在 `diy-part2.sh`
-第 6 节的断言列表里补上同名符号 —— 否则 defconfig 静默丢包时你不会收到任何提示。
+先看这个插件要不要受 `extra_plugins` 开关控制：
+
+- **要（大多数情况）** → 加进 `configs/extra-packages.config`，一行一个符号，依赖包也一起写。
+  `diy-part2.sh` 在 defconfig 前按开关写入，第 8 节会逐项校验；开关打开时丢包会直接报错，
+  开关关闭时残留 `=y` 也会报错。
+- **不要（平台必需，任何情况都要进固件）** → 加进 `configs/pt-1500-h10.config`，
+  并在 `diy-part2.sh` 第 8 节的必需符号断言列表里补上同名符号。
+
+可开关的插件不要写进基础配置 —— `scripts/preflight.sh` 会报「清单与基础配置重叠」。
+改动后先本地跑 `bash scripts/preflight.sh`，它会检查清单项数、重叠、开关变量、
+workflow 接线，不用等 CI。
 
 **Q：上游 master 前进导致编译失败怎么办？**
 先看 `diy-part1.sh` 的去环逻辑是否还匹配 feeds 结构，再看 `diy-part2.sh` 的断言是否

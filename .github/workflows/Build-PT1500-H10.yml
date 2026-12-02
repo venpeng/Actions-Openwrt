@@ -29,6 +29,14 @@ on:
         required: false
         default: false
         type: boolean
+      extra_plugins:
+        description: '编译额外插件（清单：configs/extra-packages.config）'
+        required: true
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
 
 permissions:
   contents: write
@@ -58,6 +66,9 @@ env:
   # 默认不编 initramfs-recovery：它要单独再编一遍内核，约多花 8 分钟。
   # 需要救砖镜像时在 Run workflow 里勾上即可。
   BUILD_INITRAMFS: ${{ github.event.inputs.build_initramfs == 'true' && 'true' || 'false' }}
+  # 额外插件开关 -> diy-part2.sh 的 EXTRA_PLUGINS。
+  # 只有明确填 'false' 才关闭；留空/其它值一律按 'true' 处理（默认编插件）。
+  EXTRA_PLUGINS: ${{ github.event.inputs.extra_plugins == 'false' && 'false' || 'true' }}
   # ccache：命中后 kernel / 用户态包基本不用重编，是最省时间的一层缓存。
   # 目录由 rules.mk 决定：CONFIG_CCACHE_DIR 为空 -> $(TOPDIR)/.ccache，
   # 也就是 <源码根>/.ccache（不是 staging_dir）。下面三处都缓存，兜住上游改默认值。
@@ -165,8 +176,9 @@ jobs:
         id: resolve
         run: |
           echo "week=$(date +%Y%W)" >> "$GITHUB_OUTPUT"
-          # 配置指纹：diy 脚本 / .config / 校验脚本任一变化都要换 key
-          fp=$( { cat configs/*.config; sha256sum diy-part1.sh diy-part2.sh scripts/*; } \
+          # 配置指纹：基础配置 + 额外插件清单 + diy 脚本 + 校验脚本任一变化都要换 key
+          # （reference.config 只是存档，不参与构建，不进指纹）
+          fp=$( { cat configs/pt-1500-h10.config configs/extra-packages.config; sha256sum diy-part1.sh diy-part2.sh scripts/*; } \
                 | sha256sum | cut -c1-12 )
           echo "cfg=$fp" >> "$GITHUB_OUTPUT"
           echo "cache cfg=$fp source=$SOURCE_HASH week=$(date +%Y%W)"
@@ -264,11 +276,13 @@ jobs:
         env:
           ASSETS: ${{ github.workspace }}
           BUILD_INITRAMFS: ${{ env.BUILD_INITRAMFS }}
+          EXTRA_PLUGINS: ${{ env.EXTRA_PLUGINS }}
         run: |
           set -e
           rm -f .config
-          # 包集合固定；机型在 diy-part2.sh 里固定为 PT1500-H10
-          cat "$GITHUB_WORKSPACE/configs/rtl9617c-generic.config" >> .config
+          # 基础配置只含平台必需包；可开关的插件由 diy-part2.sh 按 EXTRA_PLUGINS
+          # 从 configs/extra-packages.config 注入（真源是这个清单，不是本文件）。
+          cat "$GITHUB_WORKSPACE/configs/pt-1500-h10.config" >> .config
           bash "$GITHUB_WORKSPACE/diy-part2.sh"
 
       - name: Run static preflight

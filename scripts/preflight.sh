@@ -18,7 +18,7 @@ sec()  { echo "=== $* ==="; }
 sec "1. 项目结构完整性"
 WF=$(find .github/workflows -maxdepth 1 -name '*.yml' -o -maxdepth 1 -name '*.yaml' 2>/dev/null | head -1)
 for f in diy-part1.sh diy-part2.sh \
-         configs/rtl9617c-generic.config \
+         configs/pt-1500-h10.config configs/extra-packages.config \
          scripts/preflight.sh scripts/verify-fit-boot.py \
          files/etc/uci-defaults/99-pt1570-fit; do
   [ -f "$f" ] && ok "$f" || bad "缺 $f"
@@ -51,7 +51,8 @@ PY
 
 # ---------------------------------------------------------------
 sec "3. 配置关键符号"
-CFG=configs/rtl9617c-generic.config
+CFG=configs/pt-1500-h10.config
+EXTRA_CFG=configs/extra-packages.config
 for sym in CONFIG_TARGET_rtl9617c=y CONFIG_TARGET_ARCH_PACKAGES=\"aarch64_cortex-a53\" \
            CONFIG_PACKAGE_fitblk=y \
            CONFIG_PACKAGE_rtl9617c-pon-control=y \
@@ -81,6 +82,29 @@ grep -q '^CONFIG_PACKAGE_luci-theme-argon=y$' "$CFG" \
 ! grep -q '^CONFIG_PACKAGE_luci-app-argon-config=y$' "$CFG" \
   && ok "未写 argon-config 虚拟包（由主题 PROVIDES）" \
   || bad "$CFG 仍写 luci-app-argon-config=y（虚拟名会被 defconfig 丢）"
+
+# ---- 额外插件开关机制（extra_plugins）----
+# 基础配置只留平台必需包；可开关的插件必须在清单里，
+# 且不能同时以 =y 出现在基础配置里（否则"关闭"靠 not set 覆盖，语义容易看错）。
+n_list=0
+n_overlap=0
+while IFS= read -r line; do
+  line="${line%$'\r'}"
+  case "$line" in ''|\#*) continue ;; esac
+  sym="${line%%=*}"
+  n_list=$((n_list + 1))
+  if grep -q "^${sym}=y$" "$CFG"; then
+    bad "基础配置里 ${sym#CONFIG_PACKAGE_} 也是 =y（应只出现在 $EXTRA_CFG）"
+    n_overlap=$((n_overlap + 1))
+  fi
+done < "$EXTRA_CFG"
+[ "$n_list" -gt 0 ] && ok "额外插件清单 $n_list 项" || bad "$EXTRA_CFG 为空"
+[ "$n_overlap" -eq 0 ] && ok "清单与基础配置无重叠"
+grep -q '^apply_extra_list()' diy-part2.sh \
+  && ok "diy-part2 有 apply_extra_list" || bad "diy-part2 缺 apply_extra_list"
+grep -q 'EXTRA_PLUGINS:-true' diy-part2.sh \
+  && ok "diy-part2 读取 EXTRA_PLUGINS（默认 true）" || bad "diy-part2 未读取 EXTRA_PLUGINS"
+
 # diy-part2 机型固定为 H10
 grep -q '^PROFILE=youhua_pt1500_h10_2p5g$' diy-part2.sh \
   && ok "diy-part2 机型固定为 PT1500-H10" \
@@ -91,8 +115,12 @@ sec "4. workflow 结构与防回归"
 if [ -z "$WF" ]; then
   bad "没有 workflow 文件可检查"
 else
-  grep -q 'configs/rtl9617c-generic.config' "$WF" \
-    && ok "引用包集合配置" || bad "未引用 configs/rtl9617c-generic.config"
+  grep -q 'configs/pt-1500-h10.config' "$WF" \
+    && ok "引用基础配置" || bad "未引用 configs/pt-1500-h10.config"
+  grep -q 'extra_plugins:' "$WF" \
+    && ok "存在 extra_plugins 开关" || bad "缺 extra_plugins 输入"
+  grep -q 'EXTRA_PLUGINS' "$WF" \
+    && ok "workflow 传递 EXTRA_PLUGINS" || bad "workflow 未传递 EXTRA_PLUGINS"
   grep -q 'REPO_URL: https://github.com/crysister/rtl9617c-immortalwrt.git' "$WF" \
     && ok "上游为 crysister/rtl9617c-immortalwrt" \
     || bad "workflow 上游地址不对"

@@ -40,6 +40,43 @@ dev_diag() {
 
 ASSETS="${ASSETS:-$GITHUB_WORKSPACE}"
 
+# ---- 额外插件开关 ------------------------------------------------
+# workflow 输入 extra_plugins -> 环境变量 EXTRA_PLUGINS（true/false）。
+# 清单与配置分层：configs/pt-1500-h10.config 只留平台必需包，
+# 可开关的插件全部放在 configs/extra-packages.config，由这里注入。
+EXTRA_PLUGINS="${EXTRA_PLUGINS:-true}"
+# 清单路径按脚本自身位置推导（不依赖 GITHUB_WORKSPACE，本地也能直接跑）
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+EXTRA_FILE="${EXTRA_FILE:-$REPO_ROOT/configs/extra-packages.config}"
+
+# 写一个 Kconfig 符号：先删同名行（`=值` 与 `is not set` 两种形态）再追加，
+# 避免同一符号出现两次、后写的被 Kconfig 前一次的值带偏。
+set_config() {
+  local sym="$1" val="${2:-y}"
+  sed -i "\|^${sym}=|d; \|^# ${sym} is not set$|d" .config
+  if [ "$val" = "n" ]; then
+    echo "# ${sym} is not set" >> .config
+  else
+    echo "${sym}=${val}" >> .config
+  fi
+}
+
+# 逐行应用清单（忽略注释与空行，去掉 Windows CR）。
+# mode=on 用清单里的值；mode=off 一律写成 not set —— 不是"跳过"，
+# 否则基础配置里的残留 =y 会让"关掉额外插件"看起来没生效。
+apply_extra_list() {
+  local file="$1" mode="$2" line sym val
+  while IFS= read -r line; do
+    line="${line%$'\r'}"
+    case "$line" in ''|\#*) continue ;; esac
+    sym="${line%%=*}"
+    val="${line#*=}"
+    [ "$sym" = "$line" ] && continue
+    [ "$mode" = "off" ] && val="n"
+    set_config "$sym" "$val"
+  done < "$file"
+}
+
 # ---- 机型：固定 PT1500-H10 --------------------------------------
 # 上游 image/Makefile 里还有一个 tianyi_tyfza1_2p5g，defconfig 可能一起选中，
 # 这里把它关掉，保证只产出 H10 的 itb。
@@ -60,7 +97,7 @@ echo "=========================================="
 echo "diy-part2: 默认值定制 + 配置定型"
 echo "=========================================="
 
-echo "---- [1/6] config_generate 默认值 ----"
+echo "---- [1/8] config_generate 默认值 ----"
 # ---- 1. config_generate 默认值 ----
 if [ -f "$CFG" ]; then
   sed -i "s/192\.168\.[0-9]*\.[0-9]*/$WRT_IP/g" "$CFG"
@@ -77,7 +114,7 @@ else
   echo "::warning::未找到 $CFG，跳过默认值修改"
 fi
 
-echo "---- [2/6] apk 源声明 ----"
+echo "---- [2/8] apk 源声明 ----"
 # ---- 2. apk 源声明 ----
 mkdir -p files/etc/apk/repositories.d
 {
@@ -86,7 +123,7 @@ mkdir -p files/etc/apk/repositories.d
 } > files/etc/apk/repositories.d/distfeeds.list
 echo "✅ distfeeds.list 已生成"
 
-echo "---- [3/6] 固件版本号 ----"
+echo "---- [3/8] 固件版本号 ----"
 # ---- 3. 固件版本号：追加作者与构建时间 ----
 FW_BUILD_TIME="${FW_BUILD_TIME:-$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M')}"
 DESC_BODY='%D %V %C'
@@ -106,12 +143,12 @@ for f in package/base-files/files/etc/openwrt_release \
   fi
 done
 
-echo "---- [4/6] 机型 profile ----"
+echo "---- [4/8] 机型 profile ----"
 # ---- 4. 机型 profile 双保险 ----
 grep -q "^CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y$" .config || \
   echo "CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y" >> .config
 
-echo "---- [4b/6] ccache / initramfs ----"
+echo "---- [5/8] ccache / initramfs ----"
 # ---- 4b. 编译加速（ccache）与镜像范围（initramfs） ----
 # ccache 的开关在上游 config/Config-devel.in 里是：
 #     menuconfig DEVEL
@@ -119,7 +156,7 @@ echo "---- [4b/6] ccache / initramfs ----"
 #         bool "Use ccache" if DEVEL        <-- 有 "if DEVEL"
 # 也就是说 DEVEL=n 时该符号**不可见**，Kconfig 会把它强制回默认值 n，
 # .config 里写的 CONFIG_CCACHE=y 会被 defconfig 改写成 "# ... is not set"。
-# 2026-11-14 实测：只写 CCACHE=y 时，下面第 6 节的断言直接失败（job 25 秒退出）。
+# 2026-11-14 实测：只写 CCACHE=y 时，下面第 8 节的断言直接失败（job 25 秒退出）。
 # 所以必须同时打开 DEVEL —— 它只是让"开发者选项"可见，不改默认产物。
 sed -i '/^# CONFIG_DEVEL is not set$/d; /^CONFIG_DEVEL=/d' .config
 echo "CONFIG_DEVEL=y" >> .config
@@ -145,7 +182,23 @@ else
   echo "✅ initramfs-recovery: 跳过（仅出 sysupgrade.itb）"
 fi
 
-echo "---- [5/6] 两次 defconfig（最慢的一步） ----"
+echo "---- [6/8] 额外插件（extra_plugins=${EXTRA_PLUGINS}） ----"
+# ---- 5. 额外插件：按开关把清单写进 .config（defconfig 之前） ----
+# 必须放在 defconfig 之前：写进去的符号要被 defconfig 解析依赖，
+# 依赖不满足的会被丢掉，随后第 8 节会把它报出来。
+[ -f "$EXTRA_FILE" ] || fail "额外插件清单不存在: $EXTRA_FILE"
+n_extra=$(grep -cE '^CONFIG_' "$EXTRA_FILE")
+if [ "$EXTRA_PLUGINS" = "true" ]; then
+  apply_extra_list "$EXTRA_FILE" on
+  echo "✅ 额外插件: 开启（清单 ${n_extra} 项写入 .config）"
+elif [ "$EXTRA_PLUGINS" = "false" ]; then
+  apply_extra_list "$EXTRA_FILE" off
+  echo "✅ 额外插件: 关闭（清单 ${n_extra} 项全部置为 not set）"
+else
+  fail "extra_plugins 只接受 true / false，当前是 <${EXTRA_PLUGINS}>"
+fi
+
+echo "---- [7/8] 两次 defconfig（最慢的一步） ----"
 # ---- 5. 两次 defconfig + 丢包重新断言 ----
 # uboot-envtools 的 host fw_printenv 在此 target 会挂，必须保持关闭
 sed -i 's|^CONFIG_PACKAGE_uboot-envtools=y|# CONFIG_PACKAGE_uboot-envtools is not set|' .config
@@ -192,8 +245,7 @@ if ! grep -q '^CONFIG_TARGET_rtl9617c=y$' .config \
 fi
 for sym in rtl9617c-pon-control luci-app-rtl9617c-pon luci-app-rtl9617c-qos-v2 \
            luci-ssl uhttpd fitblk tailscale \
-           luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn \
-           luci-app-upnp miniupnpd-nftables luci-app-wol; do
+           luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn; do
   if ! grep -q "^CONFIG_PACKAGE_${sym}=y$" .config; then
     sed -i "/^# CONFIG_PACKAGE_${sym} is not set$/d; /^CONFIG_PACKAGE_${sym}=/d" .config
     echo "CONFIG_PACKAGE_${sym}=y" >> .config
@@ -216,7 +268,7 @@ if [ "$n_dev" != "1" ]; then
   fail "启用了 $n_dev 个机型，必须只有 $PROFILE"
 fi
 
-echo "---- [6/6] 硬断言 ----"
+echo "---- [8/8] 硬断言 ----"
 # ---- 6. 硬断言（任何一条失败都说明配置被破坏，提前终止而不是编两小时后炸）----
 echo "===== hard assertions ====="
 # 虚拟包防御：miniupnpd 只有 PROVIDES，写裸名必被 defconfig 丢弃
@@ -247,7 +299,6 @@ fi
 for sym in rtl9617c-pon-control luci-app-rtl9617c-pon luci-app-rtl9617c-qos-v2 \
            luci-ssl uhttpd fitblk tailscale \
            luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn \
-           luci-app-upnp miniupnpd-nftables luci-app-wol \
            luci-theme-argon luci-i18n-argon-config-zh-cn; do
   grep -q "^CONFIG_PACKAGE_${sym}=y$" .config \
     || fail "$sym 在两次 defconfig 后被丢弃"
@@ -256,6 +307,35 @@ done
 # 主题只用 feed 自带的 Argon（PKG_PROVIDES luci-app-argon-config，
 # 不再单独断言这个虚拟名）；默认主题由 feed 的 95-rtl9617c-argon 设定。
 echo "  OK   argon 主题（默认，feed 自带）"
+
+# ---- 额外插件：按开关方向硬校验 ----
+# 开关打开：清单里每一项都必须在（缺一个就说明 feeds 里没有该包，或依赖断了）
+# 开关关闭：清单里任何一项都不许是 y（否则"关了插件"只是心理安慰）
+miss_extra=""
+leak_extra=""
+n_list=0
+while IFS= read -r line; do
+  line="${line%$'\r'}"
+  case "$line" in ''|\#*) continue ;; esac
+  sym="${line%%=*}"
+  n_list=$((n_list + 1))
+  if [ "$EXTRA_PLUGINS" = "true" ]; then
+    if ! grep -q "^${sym}=y$" .config; then
+      miss_extra="$miss_extra ${sym#CONFIG_PACKAGE_}"
+    fi
+  else
+    if grep -q "^${sym}=y$" .config; then
+      leak_extra="$leak_extra ${sym#CONFIG_PACKAGE_}"
+    fi
+  fi
+done < "$EXTRA_FILE"
+if [ "$EXTRA_PLUGINS" = "true" ]; then
+  [ -z "$miss_extra" ] || fail "额外插件在 defconfig 后被丢弃（feeds 里没有该包或依赖不满足）:${miss_extra}"
+  echo "  OK   额外插件 ${n_list} 项全部就位"
+else
+  [ -z "$leak_extra" ] || fail "extra_plugins=false，但以下包仍为 y:${leak_extra}"
+  echo "  OK   额外插件 ${n_list} 项已全部关闭"
+fi
 grep -q '^# CONFIG_PACKAGE_uboot-envtools is not set$' .config \
   || fail "uboot-envtools 必须关闭"
 echo "  OK   uboot-envtools disabled"
