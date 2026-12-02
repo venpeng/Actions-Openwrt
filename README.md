@@ -55,16 +55,15 @@
 
 ## 3. 刷机
 
-**用 `*-squashfs-sysupgrade-<时间戳>.itb`，不要用 `initramfs-recovery`**（后者跑在内存里，
-重启即失、配置不保存，只适合救砖/试启动）。
+**用 `youhua_pt1500_h10_2p5g-squashfs-sysupgrade.itb`，不要用 `initramfs-recovery`**（后者跑在
+内存里，重启即失、配置不保存，只适合救砖/试启动）。
 
 ```sh
 # 路由器上（或 LuCI → 系统 → 备份/刷写固件）
-sysupgrade -n /tmp/openwrt-...-youhua_pt1500_h10_2p5g-squashfs-sysupgrade-20261201-2100.itb
+sysupgrade -n /tmp/youhua_pt1500_h10_2p5g-squashfs-sysupgrade.itb
 ```
 
-文件名里的时间戳是 Windows 安全格式（`YYYYMMDD-HHMM`，无冒号/括号），下载解压不会出错；
-可读时间写在 Release 说明里。
+产物用上游默认文件名，不带时间戳；编译时间写在 Release 说明与 `build-info.txt` 里。
 
 ---
 
@@ -119,9 +118,10 @@ config CCACHE
 
 ### 5.3 Release 只保留最新一次编译
 
-Release 是滚动语义（tag 固定），而产物文件名带时间戳。上传前先把"本次产物清单"记下来，
-上传成功后再按清单**反删**其余附件；三道护栏：清单为空跳过、待删数等于总数则中止、
-单个删除失败只 warning。顺序刻意是「先传后删」——上传失败时旧产物仍在，不会出现空 Release。
+Release 是滚动语义（tag 固定），产物名固定，重编后同名附件直接覆盖。上传前先把"本次产物
+清单"记下来，上传成功后再按清单**反删**其余附件（清理历史遗留的旧命名文件）；三道护栏：
+清单为空跳过、待删数等于总数则中止、单个删除失败只 warning。顺序刻意是「先传后删」——
+上传失败时旧产物仍在，不会出现空 Release。
 
 ---
 

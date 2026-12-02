@@ -164,14 +164,11 @@ else
     && ok "build-info 记录 feeds commit" || bad "build-info 未记录 feeds 版本"
   grep -q 'rm -rf feeds' "$WF" \
     && ok "feeds 增量失败有全量回退" || bad "feeds update 失败无回退（上游 rebase 会直接中断）"
-  # 单固件 artifact 以 * 收尾（时间戳改名后仍能匹配）
-  grep -q 'squashfs-sysupgrade\*\.itb' "$WF" \
-    && ok "单固件 artifact 路径兼容时间戳改名" \
-    || bad "单固件 artifact 路径写死 .itb（改名后匹配不到）"
-  # 文件名里不能有冒号（Windows 解压会失败）
-  grep -q "date '+%Y%m%d-%H%M'" "$WF" \
-    && ok "文件名时间戳 Windows 安全（无冒号/括号）" \
-    || bad "文件名时间戳含冒号，Windows 上解压会失败"
+  # 产物保留上游默认文件名（不带时间戳）：Release 同名覆盖，不会堆积
+  grep -q 'squashfs-sysupgrade\.itb' "$WF" \
+    && ok "固件产物名用上游默认（无时间戳）" || bad "固件产物名异常"
+  ! grep -q "date '+%Y%m%d-%H%M'" "$WF" \
+    && ok "未对产物文件名加时间戳" || bad "仍在给产物文件名加时间戳"
   # Release 先传后删 + 护栏
   grep -q 'Record release asset whitelist' "$WF" \
     && grep -q 'Prune stale release assets' "$WF" \

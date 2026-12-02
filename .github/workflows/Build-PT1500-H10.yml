@@ -59,9 +59,8 @@ env:
   # 字符串 'true' == true 在 GitHub 表达式里按数值比较（'true'->NaN）恒为 false，
   # 曾导致 Release 步骤永远被 skip。
   UPLOAD_RELEASE: ${{ github.event.inputs.upload_release == 'true' && 'true' || 'false' }}
-  # Release 是"滚动"语义（tag 固定），而产物文件名带时间戳 ->
-  # softprops 只覆盖同名附件，旧的 *-squashfs-sysupgrade-<时间>.itb 会一直堆着。
-  # 这里在发布成功后按"本次产物清单"反删其余附件，保证 Release 里只有最新一套。
+  # Release 是"滚动"语义（tag 固定），产物名不带时间戳，同名附件直接覆盖。
+  # prune 仍保留：用来清理历史上带时间戳命名遗留的旧附件，平时跑起来是空操作。
   PRUNE_RELEASE: ${{ github.event.inputs.prune_release == 'true' && 'true' || 'false' }}
   # 默认不编 initramfs-recovery：它要单独再编一遍内核，约多花 8 分钟。
   # 需要救砖镜像时在 Run workflow 里勾上即可。
@@ -455,7 +454,7 @@ jobs:
           echo "FIT_BOOT_OK=True $ITB"
 
       # =========================================================
-      # 7. 整理产物 + 时间戳 + 发布
+      # 7. 整理产物 + 校验和 + 发布
       # =========================================================
       - name: Organize files
         id: organize
@@ -476,7 +475,7 @@ jobs:
           done
           # 把本次实际生效的 .config 和构建元信息放进固件目录：
           # 二者都会随 artifact / Release 一起发布（Release 传的是 $FIRMWARE/*）。
-          # 文件名会被下一步 Stamp 加上时间戳。
+          # 文件名保持上游默认（不加时间戳），Release 同名覆盖。
           if [ -f "$GITHUB_WORKSPACE/Config-final.txt" ]; then
             cp "$GITHUB_WORKSPACE/Config-final.txt" "./config-${TARGET_MODEL}.config"
             echo "已附上本次 .config（$(wc -l < "./config-${TARGET_MODEL}.config") 行）"
@@ -504,32 +503,16 @@ jobs:
           echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
           echo "status=success" >> "$GITHUB_OUTPUT"
 
-      - name: Stamp firmware filenames with build time
+      - name: Checksum firmware
         if: steps.organize.outputs.status == 'success'
         run: |
           cd "$FIRMWARE"
-          NOW=$(date '+%Y-%m-%d %H:%M:%S')
-          # 文件名时间戳用 Windows 安全格式：不带冒号/括号。
-          # （GitHub 下载 zip 在 Windows 上解压时，文件名含 ':' 会被拒绝或改名。）
-          # 可读时间只写进 Release 说明与 BUILD_INFO。
-          TS=$(date '+%Y%m%d-%H%M')
-          echo "FW_TS=${NOW} (Shanghai)" >> "$GITHUB_ENV"
-          renamed=0
-          for f in *; do
-            [ -f "$f" ] || continue
-            case "$f" in sha256sums*|profiles.json|*.buildinfo|build-info.txt|Config-final*) continue ;; esac
-            case "$f" in
-              *-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9].*)
-                continue ;;  # 幂等护栏
-            esac
-            ext=".${f##*.}"
-            case "$ext" in .gz) case "$f" in *.img.gz) ext=".img.gz" ;; *.tar.gz) ext=".tar.gz" ;; esac ;; esac
-            mv -f -- "$f" "${f%$ext}-${TS}${ext}"
-            renamed=$((renamed+1))
-          done
+          # 产物保留上游默认文件名（不加时间戳）：Release 用固定 tag 滚动发布，
+          # 同名附件直接覆盖，不会越堆越多，也不依赖按时间戳匹配。
+          # 编译时间只写进 Release 说明与 build-info.txt，不进文件名。
+          echo "FW_TS=$(date '+%Y-%m-%d %H:%M:%S') (Shanghai)" >> "$GITHUB_ENV"
           rm -f sha256sums
           sha256sum * > sha256sums 2>/dev/null || true
-          echo "已改名 $renamed 个文件，时间戳 ${TS}"
           ls -la
 
       - name: Upload firmware artifact
@@ -540,7 +523,7 @@ jobs:
           path: ${{ env.FIRMWARE }}
           retention-days: 30
 
-      # 单固件 artifact：只含刷机用的那一个 sysupgrade.itb（时间戳文件名）。
+      # 单固件 artifact：只含刷机用的那一个 sysupgrade.itb（上游默认文件名）。
       # 注意 GitHub 下载 artifact 时仍会套一层 zip，解压后即裸 itb；
       # Release（tag 见 Generate release）里的 itb 是真正的不打包单文件。
       - name: Upload firmware artifact (single sysupgrade.itb)
@@ -550,9 +533,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sysupgrade-itb-${{ env.TARGET_MODEL }}
-          # 名字已被 Stamp 改成 *-squashfs-sysupgrade-<YYYYMMDD-HHMM>.itb，
-          # 所以结尾必须用 *，不能写死成 -squashfs-sysupgrade.itb（旧写法永远匹配不到）。
-          path: ${{ env.FIRMWARE }}/*${{ env.TARGET_MODEL }}-squashfs-sysupgrade*.itb
+          path: ${{ env.FIRMWARE }}/${{ env.TARGET_MODEL }}-squashfs-sysupgrade.itb
           if-no-files-found: warn
           retention-days: 30
 
@@ -588,7 +569,7 @@ jobs:
             (cd "$FIRMWARE" && sha256sum * 2>/dev/null | grep -v sha256sums)
             echo '```'
             echo ""
-            echo "> 刷入请用 \`*-squashfs-sysupgrade.itb\`（不要用 initramfs-recovery，"
+            echo "> 刷入请用 \`${TARGET_MODEL}-squashfs-sysupgrade.itb\`（不要用 initramfs-recovery，"
             echo "> 那是内存态恢复镜像，重启即失）。启动串口出现"
             echo "> \`mapped 1 uImage.FIT filesystem sub-image as /dev/fit0\` 即为正常。"
             echo ""
