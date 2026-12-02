@@ -73,7 +73,7 @@ sysupgrade -n /tmp/immortalwrt-rtl9617c-generic-youhua_pt1500_h10_2p5g-squashfs-
 | 项目 | 默认值 |
 |---|---|
 | 管理地址 | `192.168.1.1`（root 无密码，首登请自行设置） |
-| 主机名 | `PT1500-H10`（`config_generate` 改模板 + 99 号脚本首启兜底） |
+| 主机名 | `ImmortalWrt`（上游默认，未做任何替换） |
 | 时区 | `Asia/Shanghai`，NTP 用国内源（aliyun / tencent / ntsc / cn.pool） |
 | WAN | 上游默认（`pon0`，PPPoE 账号在 LuCI 里填） |
 | 无线 | 无（硬件没有） |
@@ -137,7 +137,7 @@ Release 是滚动语义（tag 固定），产物名固定，重编后同名附�
 │   ├── extra-packages.config        # 额外插件清单，受 extra_plugins 开关控制
 │   └── pt-1500-h10.reference.config # menuconfig 原始导出（存档对照，不参与构建）
 ├── files/
-│   └── etc/uci-defaults/99-pt1500-h10-fit   # 首启兜底：时区 / 主机名 / NTP / anon_mount
+│   └── etc/uci-defaults/99-pt1500-h10-fit   # 首启兜底：时区 / NTP / anon_mount
 ├── scripts/
 │   ├── preflight.sh                # 编译前静态自检
 │   └── verify-fit-boot.py          # 产物 FIT 结构与 fit0 bootargs 校验
@@ -151,7 +151,7 @@ Release 是滚动语义（tag 固定），产物名固定，重编后同名附�
 1. **启动**：串口应出现 `mapped 1 uImage.FIT filesystem sub-image as /dev/fit0`，
    随后挂到 `/dev/fit0`（不是 `rootfs`）。
 2. **网口**：`ip -br link` 应看到 `lan1..lan4`、`pon0`；`lan1` 是 2.5G。
-3. **登录**：`192.168.1.1`，主机名 `PT1500-H10`。
+3. **登录**：`192.168.1.1`，主机名 `ImmortalWrt`（型号显示 `Youhua PT1500-H10 2.5G`，来自 DTS）。
 4. **拨号**：LuCI → 网络 → 接口，PPPoE 填账号密码，确认 `pppoe-wan` 起来。
 5. **升级**：LuCI 里直接刷下一个 `sysupgrade.itb`，应能正常重启到新固件。
 

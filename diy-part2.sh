@@ -81,13 +81,12 @@ apply_extra_list() {
 # 本仓库当前只服务这一个机型。以后要加机型，改这里的 PROFILE 与 configs/
 # 下的配置即可 —— target 是单 profile choice，一次只编一个。
 PROFILE=youhua_pt1500_h10_2p5g
-MODEL_LABEL="PT1500-H10"
 
-WRT_IP="${WRT_IP:-192.168.1.1}"
-WRT_NAME="${WRT_NAME:-$MODEL_LABEL}"
+# 只改时区 / 时区名 / NTP。主机名、LAN IP 保持 config_generate 上游默认
+# （ImmortalWrt / 192.168.1.1），不做任何替换。
 WRT_TZ="${WRT_TZ:-<+08>-8}"
 WRT_ZONENAME="${WRT_ZONENAME:-Asia/Shanghai}"
-echo "TARGET_MODEL=$PROFILE (hostname=$MODEL_LABEL)"
+echo "TARGET_MODEL=$PROFILE"
 
 CFG="package/base-files/files/bin/config_generate"
 
@@ -98,8 +97,6 @@ echo "=========================================="
 echo "---- [1/7] config_generate 默认值 ----"
 # ---- 1. config_generate 默认值 ----
 if [ -f "$CFG" ]; then
-  sed -i "s/192\.168\.[0-9]*\.[0-9]*/$WRT_IP/g" "$CFG"
-  sed -i "s|set system\.@system\[-1\]\.hostname='[^']*'|set system.@system[-1].hostname='$WRT_NAME'|" "$CFG"
   sed -i "s|timezone='[^']*'|timezone='$WRT_TZ'|" "$CFG"
   sed -i "s|zonename='[^']*'|zonename='$WRT_ZONENAME'|" "$CFG"
   sed -i \
@@ -107,7 +104,7 @@ if [ -f "$CFG" ]; then
     -e "s|time1\.google\.com|time1.cloud.tencent.com|g" \
     -e "s|time\.cloudflare\.com|ntp.ntsc.ac.cn|g" \
     -e "s|pool\.ntp\.org|cn.pool.ntp.org|g" "$CFG"
-  echo "✅ IP=$WRT_IP hostname=$WRT_NAME tz=$WRT_TZ NTP=国内源"
+  echo "✅ tz=$WRT_TZ zone=$WRT_ZONENAME NTP=国内源（主机名/IP 保持上游默认）"
 else
   echo "::warning::未找到 $CFG，跳过默认值修改"
 fi

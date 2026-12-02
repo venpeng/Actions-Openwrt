@@ -2,7 +2,7 @@
 # 首次开机 uci-defaults：出厂默认设置兜底 + FIT ABI 机型接线修正。
 # 适用于 PT1500-H10（board_name = youhua,pt1500-h10-2p5g）。
 # 执行后系统自动删除本脚本。只改"仍是出厂默认值"的项，不覆盖用户自定义配置。
-# 把 FORCE 改成 1 可强制覆盖时区与主机名。
+# 把 FORCE 改成 1 可强制覆盖时区。主机名保持上游默认（ImmortalWrt），这里不动。
 #
 # 不写 PON SN / MAC / LOID / WiFi 校准：这些在 8 MiB factory 静态卷里，
 # 由 DTS 的 nvmem-layout 按固定偏移读取，属于设备数据，绝不进固件。
@@ -11,15 +11,9 @@ FORCE=0
 TZ_NEW='<+08>-8'
 ZONE_NEW='Asia/Shanghai'
 
-case "$(board_name)" in
-  youhua,pt1500-h10-2p5g) HOST_NEW='PT1500-H10' ;;
-  *) HOST_NEW='' ;;
-esac
-
-# ---- 时区 / 主机名 / NTP ----
+# ---- 时区 / NTP ----
 # 只改"仍是出厂默认值"的项，不覆盖用户改过的配置。
 cur_tz=$(uci -q get system.@system[0].timezone || true)
-cur_host=$(uci -q get system.@system[0].hostname || true)
 
 apply_tz=0
 case "$cur_tz" in
@@ -29,13 +23,6 @@ esac
 if [ "$apply_tz" = "1" ]; then
   uci -q set system.@system[0].timezone="$TZ_NEW"
   uci -q set system.@system[0].zonename="$ZONE_NEW"
-fi
-
-if [ -n "$HOST_NEW" ]; then
-  case "$cur_host" in
-    ''|ponwrt|OpenWrt|ImmortalWrt) uci -q set system.@system[0].hostname="$HOST_NEW" ;;
-  esac
-  [ "$FORCE" = "1" ] && uci -q set system.@system[0].hostname="$HOST_NEW"
 fi
 
 if uci -q get system.ntp.server | grep -qE 'time\.apple\.com|time1\.google\.com|time\.cloudflare\.com|pool\.ntp\.org'; then
