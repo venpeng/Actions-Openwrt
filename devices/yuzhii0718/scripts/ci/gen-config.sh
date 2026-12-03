@@ -2,7 +2,7 @@
 # =============================================================
 # scripts/ci/gen-config.sh —— 生成本次编译用的 .config
 #
-#   基础配置（config/base/<源码>.config）
+#   基础配置（config/base.config）
 #     + 机型选择（单机型 / all=源码树里全部锐捷 X60 系）
 #     + 额外插件开关（config/extra-packages.config）
 #

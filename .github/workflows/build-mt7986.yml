@@ -105,10 +105,10 @@ jobs:
 
       # ---------------------------------------------------------------
       # 输入解析
-      #   源码不由下拉决定，而是看「从哪个 git 分支运行」：
-      #     分支 padavanonly → padavanonly 原版
-      #     分支 yuzhii0718  → Yuzhii0718 二次开发
-      #   两个分支的文件完全一致，只有运行时读到 ref_name 不同。
+      #   源码由 source 下拉决定（padavanonly / yuzhii0718），各自读
+      #   devices/<源码>/ 下的配置与脚本，互不影响。
+      #   分支名只作兜底：旧分支（padavanonly / yuzhii0718）上直接跑时，
+      #   没传 source 也能判断出用哪份源码。
       # ---------------------------------------------------------------
       - name: Resolve inputs
         id: resolve
@@ -122,21 +122,28 @@ jobs:
           CACHE="${{ inputs.cache || 'enable' }}"
           RELEASE="${{ inputs.upload_release || 'true' }}"
 
-          case "$REF_NAME" in
+          # 源码：优先用下拉；下拉没传（repository_dispatch 等）时按分支名兜底
+          SOURCE="${{ inputs.source || '' }}"
+          if [ -z "$SOURCE" ]; then
+            case "$REF_NAME" in
+              padavanonly|yuzhii0718) SOURCE="$REF_NAME" ;;
+              *)
+                echo "::error::没拿到源码选择，当前分支是 '${REF_NAME}'"
+                echo "::error::请在 Run workflow 的 source 下拉里选 padavanonly / yuzhii0718"
+                exit 1 ;;
+            esac
+          fi
+
+          case "$SOURCE" in
             padavanonly)
-              SOURCE="padavanonly"
               REPO_URL="https://github.com/padavanonly/immortalwrt-mt798x-6.6.git" ;;
             yuzhii0718)
-              SOURCE="yuzhii0718"
               REPO_URL="https://github.com/Yuzhii0718/immortalwrt-mt798x-6.6-padavanonly.git" ;;
             *)
-              echo "::error::当前分支是 '${REF_NAME}'，判断不出用哪份源码"
-              echo "::error::请从 padavanonly 或 yuzhii0718 分支运行："
-              echo "::error::  Actions 页面右上角 'Use workflow from' 选分支 → Run workflow"
-              echo "::error::如果这是 master/main：它已经被拆成两个分支，改默认分支后再删即可"
+              echo "::error::未知源码 '${SOURCE}'（只支持 padavanonly / yuzhii0718）"
               exit 1 ;;
           esac
-          echo "源码: ${SOURCE}（由分支 ${REF_NAME} 决定）"
+          echo "源码: ${SOURCE}（下拉选择）→ ${REPO_URL}"
 
           # 分支先验证再 clone，省得跑到一半才发现写错
           if ! git ls-remote --exit-code --heads "$REPO_URL" "$BRANCH" >/dev/null 2>&1; then
@@ -189,7 +196,7 @@ jobs:
             echo ""
             echo "| 项 | 值 |"
             echo "| --- | --- |"
-            echo "| 源码 | \`${SOURCE}\`（由分支 \`${REF_NAME}\` 决定） |"
+            echo "| 源码 | \`${SOURCE}\`（下拉选择） |"
             echo "| 仓库 | ${REPO_URL} |"
             echo "| 分支 | \`${BRANCH}\` |"
             echo "| 机型 | \`${DEVICE}\` |"
@@ -256,7 +263,7 @@ jobs:
 
       - name: Make scripts executable
         run: |
-          find "$GITHUB_WORKSPACE/scripts" -type f -name '*.sh' -exec dos2unix {} \; -exec chmod +x {} \;
+          find "$GITHUB_WORKSPACE/devices/$SOURCE/scripts" -type f -name '*.sh' -exec dos2unix {} \; -exec chmod +x {} \;
 
       # ---------------------------------------------------------------
       # 缓存 key（恢复之前算完，配置怎么改都不影响 key）
