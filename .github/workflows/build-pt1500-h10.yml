@@ -16,19 +16,28 @@ on:
         type: string
       upload_release:
         description: '发布到 GitHub Release（按机型固定 tag，滚动覆盖）'
-        required: false
-        default: true
-        type: boolean
+        required: true
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
       prune_release:
         description: '上传后清理该 Release 里不属于本次产物的旧附件（只保留最新一次编译结果）'
-        required: false
-        default: true
-        type: boolean
+        required: true
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
       build_initramfs:
         description: '同时构建 initramfs 恢复镜像（救砖用，会多编一次内核，约 +8 分钟）'
-        required: false
-        default: false
-        type: boolean
+        required: true
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
       extra_plugins:
         description: '编译额外插件（清单：devices/pt1500-h10/configs/extra-packages.config）'
         required: true
