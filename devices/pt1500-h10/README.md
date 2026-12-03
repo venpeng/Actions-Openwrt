@@ -2,6 +2,9 @@
 
 友华 **PT1500-H10**（Realtek **RTL9617C**，2.5G PON）的 OpenWrt FIT 固件云编译仓库。
 
+> **从原厂刷到 OpenWrt 的完整流程见 [FLASHING.md](FLASHING.md)**（备份 → 刷 U-Boot →
+> 生成 Factory → 刷固件），含机型指纹校验与救砖方法。
+
 采用 P3TERX `Actions-OpenWrt` 的"定制层"思路：**本仓库不存 OpenWrt 源码**，只放
 包集合、rootfs 默认值和防回归断言；GitHub Actions 在 runner 上克隆上游源码、编译、校验、发布。
 
