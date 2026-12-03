@@ -13,8 +13,12 @@
 | **锐捷 X60 / X60 Pro**（padavanonly） | `padavanonly/mt7986` | `sysupgrade.bin` | `build-x60.yml` |
 | **锐捷 X60 / X60 Pro**（yuzhii0718） | `yuzhii0718/mt7986` | `sysupgrade.bin` | `build-x60.yml` |
 | **ASUS ACRH17** | ImmortalWrt `24.10` | `sysupgrade.bin` | `build-acrh17.yml` |
-| **ZTE F7005MV3** | ZWRT（中兴 ZX279133） | `squashfs-sysupgrade.itb` | `build-f7005mv3.yml` |
+| **ZTE F7005MV3** | ZWRT（中兴 ZX279133） | `squashfs-sysupgrade.bin` | `build-f7005mv3.yml` |
 | **友华 PT1500-H10** | rtl9617c-immortalwrt（Realtek RTL9617C） | `squashfs-sysupgrade.itb` | `build-pt1500-h10.yml` |
+
+> 两种产物格式不要混：`rtl9617c` 平台（PT1500 / PT1570）是 FIT 镜像 `.itb`，
+> 由 U-Boot 写 `fit` 卷；`zx279133` 平台（F7005MV3）是 UBI/squashfs 布局的 `.bin`，
+> 完整文件名为 `immortalwrt-zte-zx279133-zte_f7005mv3-squashfs-sysupgrade.bin`。
 
 `yuzhii0718` 与 `padavanonly` 是**同一批机型的两份源码**（配置和脚本各存一份，互不影响），由 `build-x60.yml` 的 `source` 下拉切换。
 
