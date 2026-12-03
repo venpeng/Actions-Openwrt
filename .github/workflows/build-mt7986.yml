@@ -29,6 +29,14 @@ on:
   repository_dispatch:
   workflow_dispatch:
     inputs:
+      source:
+        description: '源码仓库：padavanonly（原版）/ yuzhii0718（二次开发），各自一套配置与缓存'
+        required: true
+        default: padavanonly
+        type: choice
+        options:
+          - padavanonly
+          - yuzhii0718
       branch:
         description: '上游源码分支（不是本仓库分支）。默认 openwrt-24.10-6.6'
         required: true
