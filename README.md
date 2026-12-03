@@ -12,7 +12,7 @@
 |---|---|---|---|
 | **锐捷 X60 / X60 Pro**（padavanonly） | `padavanonly/mt7986` | `sysupgrade.bin` | `build-mt7986.yml` |
 | **锐捷 X60 / X60 Pro**（yuzhii0718） | `yuzhii0718/mt7986` | `sysupgrade.bin` | `build-mt7986.yml` |
-| **ASUS ACRH17** | ImmortalWrt `24.10` | `sysupgrade.bin` | `build-acrh17-24.10.yml` |
+| **ASUS ACRH17** | ImmortalWrt `24.10` | `sysupgrade.bin` | `build-acrh17.yml` |
 | **ZTE F7005MV3** | ZWRT（中兴 ZX279133） | `squashfs-sysupgrade.itb` | `build-f7005mv3.yml` |
 | **友华 PT1500-H10** | rtl9617c-immortalwrt（Realtek RTL9617C） | `squashfs-sysupgrade.itb` | `build-pt1500-h10.yml` |
 
@@ -26,7 +26,7 @@
 .
 ├── .github/workflows/
 │   ├── build-mt7986.yml          锐捷 X60 / X60 Pro（两套源码）
-│   ├── build-acrh17-24.10.yml    ASUS ACRH17
+│   ├── build-acrh17.yml    ASUS ACRH17
 │   ├── build-f7005mv3.yml        ZTE F7005MV3
 │   ├── build-pt1500-h10.yml      友华 PT1500-H10
 │   ├── cache-clean.yml           缓存清理（手动模式 + 每周轮换）
@@ -39,7 +39,7 @@
     │   ├── config/devices.txt           机型清单（all 时全编）
     │   └── scripts/ci/*.sh              生成 / 校验 / 缓存脚本
     ├── padavanonly/                     同上，配置独立一份
-    ├── acrh17-24.10/
+    ├── acrh17/
     │   ├── config/base.config
     │   ├── config/extra-packages.config
     │   ├── diysh/acrh17/diy-part1.sh    feeds 更新前
@@ -65,7 +65,7 @@
 | Workflow | 输入 |
 |---|---|
 | `build-mt7986.yml` | `source`（padavanonly / yuzhii0718）、`branch`、`device`（X60 / X60-Pro / all）、`extra_plugins`、`scope`、`cache`、`upload_release` |
-| `build-acrh17-24.10.yml` | `lan_ip`（1.1 / 11.1 / all）、`extra_plugins` |
+| `build-acrh17.yml` | `lan_ip`（1.1 / 11.1 / all）、`extra_plugins` |
 | `build-f7005mv3.yml` | `extra_plugins`、`cache`、`ccache`、`upload_release` |
 | `build-pt1500-h10.yml` | `extra_plugins`、`upload_release`、`prune_release`、`build_initramfs` |
 | `cache-clean.yml` | `mode`（list / rollover / prefix / all）、`prefix` |

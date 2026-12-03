@@ -21,7 +21,7 @@
 `.config` 不再是一份死文件，每次构建现拼：
 
 ```
-config/base/immortalwrt-24.10.config   基础配置：除机型符号、除额外插件之外的完整配置
+config/base.config   基础配置：除机型符号、除额外插件之外的完整配置
 config/extra-packages.config           额外插件清单（21 个符号）
 scripts/ci/gen-config.sh               基础配置 + 机型 + 插件 → openwrt/.config
 scripts/ci/verify-config.sh            defconfig 之后校验，30 秒内暴露静默丢包
@@ -47,7 +47,7 @@ CONFIG_PACKAGE_ttyd=y          # 依赖也写上，关闭开关时才会一起 n
 
 不用碰基础配置，也不用改 workflow。
 
-**改其它选项**（内核、包、文件系统…）：本地 `make menuconfig` 导出完整 `.config`，直接覆盖 `config/base/immortalwrt-24.10.config` 即可。脚本带兜底清理，即使里面混进了机型符号、`CONFIG_DEFAULT_*`、插件符号，也会被正确剔除/覆盖 —— 不用手工删。
+**改其它选项**（内核、包、文件系统…）：本地 `make menuconfig` 导出完整 `.config`，直接覆盖 `config/base.config` 即可。脚本带兜底清理，即使里面混进了机型符号、`CONFIG_DEFAULT_*`、插件符号，也会被正确剔除/覆盖 —— 不用手工删。
 
 ## 本地先验证再推送
 
@@ -57,7 +57,7 @@ CONFIG_PACKAGE_ttyd=y          # 依赖也写上，关闭开关时才会一起 n
 mkdir -p /tmp/ow/target/linux/ipq40xx/image
 echo 'define Device/asus_rt-ac42u' > /tmp/ow/target/linux/ipq40xx/image/generic.mk
 
-bash scripts/ci/gen-config.sh /tmp/ow config/base/immortalwrt-24.10.config true
+bash scripts/ci/gen-config.sh /tmp/ow config/base.config true
 grep -c '^CONFIG_PACKAGE_.*=y' /tmp/ow/.config      # 292（含 ttyd）
 bash scripts/ci/verify-config.sh /tmp/ow true
 ```
@@ -70,7 +70,7 @@ Artifact：`OpenWrt_firmware_<机型>_<日期时间>_<LAN_IP>`，同时发 Relea
 
 包里除固件外还带两样：
 
-- `config-immortalwrt-24.10-<LAN_IP>-<日期>.config` —— **展开后的 .config**，即 `make defconfig` 之后真正驱动本次编译的那份（和 `config.buildinfo` 内容相同，只是名字能认出是哪个网段编的）
+- `config-acrh17-<LAN_IP>-<日期>.config` —— **展开后的 .config**，即 `make defconfig` 之后真正驱动本次编译的那份（和 `config.buildinfo` 内容相同，只是名字能认出是哪个网段编的）
 - `build-info.txt` —— 源码 / 分支 / 提交号 / 机型 / LAN 网段 / 内核版本 / 额外插件开关
 
 排查「某个插件为什么没进去」时先看这两样，别去翻日志。
@@ -86,8 +86,8 @@ Artifact：`OpenWrt_firmware_<机型>_<日期时间>_<LAN_IP>`，同时发 Relea
 ## 目录
 
 ```
-.github/workflows/build-acrh17-24.10.yml（仓库根）   唯一流水线
-config/base/immortalwrt-24.10.config    基础配置
+.github/workflows/build-acrh17.yml（仓库根）   唯一流水线
+config/base.config    基础配置
 config/extra-packages.config            额外插件清单
 scripts/ci/gen-config.sh                生成 .config
 scripts/ci/verify-config.sh             defconfig 后校验
