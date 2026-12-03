@@ -1,144 +1,107 @@
-# Actions-OpenWrt MT7986（锐捷 X60 / X60 Pro）
+# Actions-OpenWrt 多机型编译仓库
 
-一条 GitHub Actions 流水线，覆盖两台机器的固件编译：
+一个仓库、一套目录约定，同时维护多台设备的 OpenWrt/ImmortalWrt 固件云编译。每个机型有独立的源码、配置、脚本和缓存命名空间，改动其中一台不会影响其他机型。
 
-| 设备 | 机型 profile | 说明 |
-| --- | --- | --- |
-| 锐捷 X60 | `ruijie_rg-x60-new-expand` | 你现用的扩容分区布局 |
-| 锐捷 X60 Pro | `ruijie_rg-x60-pro-107m` | 107M 分区布局 |
+产物发布到各自 `Release`（滚动覆盖），同时保留 `Artifacts`（30 天）。
 
-源码用两份（同一套 mt7986 6.6 内核，驱动/固件版本不同）：
+---
 
-| 选项 | 仓库 | 特点 |
-| --- | --- | --- |
-| `padavanonly` | `padavanonly/immortalwrt-mt798x-6.6` | 上游原版，MTK 厂商 WiFi 驱动 |
-| `yuzhii0718` | `Yuzhii0718/immortalwrt-mt798x-6.6-padavanonly` | 二开版本，多一个 `rg-x60-new-ubi` 机型，厂商 WiFi 固件更新 |
+## 支持机型
 
-## 怎么用
+| 机型 | 源码 | 产物 | Workflow |
+|---|---|---|---|
+| **锐捷 X60 / X60 Pro**（padavanonly） | `padavanonly/mt7986` | `sysupgrade.bin` | `build-mt7986.yml` |
+| **锐捷 X60 / X60 Pro**（yuzhii0718） | `yuzhii0718/mt7986` | `sysupgrade.bin` | `build-mt7986.yml` |
+| **ASUS ACRH17** | ImmortalWrt `24.10` | `sysupgrade.bin` | `build-acrh17-24.10.yml` |
+| **ZTE F7005MV3** | ZWRT（中兴 ZX279133） | `squashfs-sysupgrade.itb` | `build-f7005mv3.yml` |
+| **友华 PT1500-H10** | rtl9617c-immortalwrt（Realtek RTL9617C） | `squashfs-sysupgrade.itb` | `build-pt1500-h10.yml` |
 
-`Actions` → `Build ImmortalWrt MT7986` → `Run workflow`，七个下拉：
+`yuzhii0718` 与 `padavanonly` 是**同一批机型的两份源码**（配置和脚本各存一份，互不影响），由 `build-mt7986.yml` 的 `source` 下拉切换。
 
-| 输入 | 取值 | 说明 |
-| --- | --- | --- |
-| `source` | `padavanonly` / `yuzhii0718` | 选源码仓库 |
-| `branch` | 默认 `openwrt-24.10-6.6` | 自由填写，不存在会在第一步就报错并列出可用分支 |
-| `device` | 2 个机型 / `all` | `all` = `config/devices.txt` 里列出的机型一起编（当前就是这两台） |
-| `extra_plugins` | `true` / `false` | 额外插件开关，清单在 `config/extra-packages.config` |
-| `scope` | `firmware` / `toolchain-only` | `toolchain-only` 只编工具链并写缓存，用于首次预热 |
-| `cache` | `enable` / `disable` | `disable` = 不读不写缓存，冷编译排障用 |
-| `upload_release` | `true` / `false` | `false` 只上传 Artifact，不发 Release |
-
-产物：Artifact `firmware-<源码>-<机型>-<日期>`，同时发布到 Release（tag `<源码>-<机型>-<时间>`）。
-包里除固件外还带三样东西：
-
-- `config-<源码>-<机型>-<日期>.config` —— **展开后的 .config**，即 `make defconfig` 之后真正驱动本次编译的那份（和 `config.buildinfo` 内容相同，只是名字能认出是哪台机器编的）
-- `build-info.txt` —— 源码 / 分支 / 提交号 / 机型 / 内核版本
-- `*.manifest` —— 包清单，排查「某个插件为什么没进去」用
-
-> 首次运行建议：先跑一次 `scope=toolchain-only` 把工具链缓存建起来（约 25 分钟），
-> 之后再跑 `firmware` 就只编 target 侧，省掉重复的工具链编译。
+---
 
 ## 目录结构
 
 ```
-.github/workflows/
-  openwrt-builder.yml     统一主流程（源码/分支/机型/插件/缓存）
-  cache-clean.yml         手动清缓存（默认 dry_run，先看再删）
-config/
-  base/padavanonly.config      基础 .config（不含机型符号、不含额外插件）
-  base/yuzhii0718.config       同上，对应二开源码
-  devices.txt                  all 要编的机型清单
-  extra-packages.config        额外插件清单（改这里就能加/减插件）
-scripts/ci/
-  gen-config.sh           基础配置 + 机型 + 插件 → .config
-  verify-config.sh        defconfig 后校验（机型丢失直接中止）
-  cache.sh                缓存 key / 恢复后处理 / 冻结戳 / 轮换 / 报告
-  diy-part1.sh            feeds 更新前的钩子（换源、加 feed）
-  diy-part2.sh            defconfig 前的钩子（改 IP/主机名、追加配置）
+.
+├── .github/workflows/
+│   ├── build-mt7986.yml          锐捷 X60 / X60 Pro（两套源码）
+│   ├── build-acrh17-24.10.yml    ASUS ACRH17
+│   ├── build-f7005mv3.yml        ZTE F7005MV3
+│   ├── build-pt1500-h10.yml      友华 PT1500-H10
+│   ├── cache-clean.yml           缓存清理（手动模式 + 每周轮换）
+│   └── cache-keepalive.yml       缓存保活（每 3 天，防 7 天回收）
+│
+└── devices/
+    ├── yuzhii0718/
+    │   ├── config/base.config           基础配置（不含机型/插件符号）
+    │   ├── config/extra-packages.config 额外插件清单
+    │   ├── config/devices.txt           机型清单（all 时全编）
+    │   └── scripts/ci/*.sh              生成 / 校验 / 缓存脚本
+    ├── padavanonly/                     同上，配置独立一份
+    ├── acrh17-24.10/
+    │   ├── config/base.config
+    │   ├── config/extra-packages.config
+    │   ├── diysh/acrh17/diy-part1.sh    feeds 更新前
+    │   ├── diysh/acrh17/diy-part2.sh    feeds 更新后（按 LAN_IP 改网关/SSID）
+    │   └── scripts/ci/*.sh
+    ├── f7005mv3/
+    │   ├── config/base/{zte,reference}.config
+    │   ├── config/extra-packages.config
+    │   └── scripts/ci/*.sh              gen-config / verify-config / cache
+    └── pt1500-h10/
+        ├── configs/{pt-1500-h10,extra-packages}.config
+        ├── diy-part1.sh, diy-part2.sh
+        ├── files/                       注入 rootfs 的文件（uci-defaults 等）
+        └── scripts/{preflight.sh,verify-fit-boot.py}
 ```
 
-## 设计要点
+每个 `devices/<机型>/README.md` 描述该机型自己的源码、分区、插件和验证方式。
 
-### 1. 机型不写死在配置里
+---
 
-`config/base/*.config` 里所有 `CONFIG_TARGET_*_DEVICE_*`、`CONFIG_DEFAULT_*` 都清掉了，
-编译前由 `gen-config.sh` 按下拉重新追加：
+## 怎么触发
 
-- 单机型：`CONFIG_TARGET_mediatek_filogic_DEVICE_<机型>=y` + `CONFIG_TARGET_PROFILE="DEVICE_<机型>"`
-- `all`：`CONFIG_TARGET_MULTI_PROFILE=y` + `CONFIG_TARGET_PER_DEVICE_ROOTFS=y`
-  + 每个机型一行 `CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_<机型>=y`
+| Workflow | 输入 |
+|---|---|
+| `build-mt7986.yml` | `source`（padavanonly / yuzhii0718）、`branch`、`device`（X60 / X60-Pro / all）、`extra_plugins`、`scope`、`cache`、`upload_release` |
+| `build-acrh17-24.10.yml` | `lan_ip`（1.1 / 11.1 / all）、`extra_plugins` |
+| `build-f7005mv3.yml` | `extra_plugins`、`cache`、`ccache`、`upload_release` |
+| `build-pt1500-h10.yml` | `extra_plugins`、`upload_release`、`prune_release`、`build_initramfs` |
+| `cache-clean.yml` | `mode`（list / rollover / prefix / all）、`prefix` |
 
-`all` 编哪些机型由 `config/devices.txt` 决定（当前两台）。清单里的机型会先对着
-源码树的 `target/linux/mediatek/image/*.mk` 校验一遍，对不上直接报错 ——
-多机型模式里不存在的符号会被静默跳过，那个机型的固件就等于没编。
+路径：**Actions → 对应 workflow → Run workflow**。
 
-下拉只放了最常用的两个布局。要编别的布局（`-stock` / `-ubootmod` / `-ubi` 等），
-把它加到 `config/devices.txt` 再选 `all`，或者临时加进 workflow 的 `device` options。
+---
 
-### 2. 工具链缓存（参考 Actions-OpenWrt-AN758X / OpenWRT-CI）
+## 缓存
 
-缓存两条 key，前缀只由「源码 + 分支」决定，机型不进 key：
+`actions/cache` 每仓库上限 10 GB，条目 7 天不访问会被回收，所以做了三层控制：
 
-```
-mt7986-<源码>-<分支>-tc-<提交号12位>        staging_dir/host* + staging_dir/tool*
-mt7986-<源码>-<分支>-tc-<提交号12位>-early  工具链刚编完时的早期快照
-mt7986-<源码>-<分支>-dl-<年周号>            dl/ 源码包下载缓存
-```
+| 机制 | 位置 | 说明 |
+|---|---|---|
+| 前缀隔离 | 每个机型独立前缀 | `<机型>-<源码>-<分支>-tc-<提交号>`，互不挤占 |
+| 自动轮换 | `build-*.yml` 末尾的 `cache-rollover` job | 每次构建成功只留当前一代，旧代删除 |
+| 保活 | `cache-keepalive.yml` | 每 3 天按精确 key 恢复一次，刷新 lastAccessedAt |
 
-- `restore-keys` 用前缀回退，提交号变了也能拿到上一代 → 缓存几乎总能命中
-- 恢复后 `cache.sh prepare` 会：还原 `build_dir` 的 host 包戳、把非 target 的 stamp 刷成当前时间、
-  写 `tmp/.build` —— 少这一步 make 会认为没编过，工具链白重编一遍
-- `build_dir/host/*/.built` 这些「戳」会被冻进 `staging_dir/host/.builddir-stamps` 随缓存走：
-  不冻的话 go / rust 那类 host 包每轮都要重新自举（实测多 20~40 分钟）
-- 工具链一编完立刻存一份 `-early`：后面最长两小时，超时被取消也不至于白编
-- 自检：缓存里 `staging_dir/host/bin/gcc` 或交叉 gcc 缺失时，自动清掉对应目录重编（缓存坏了能自愈）
-- `cache-rollover` 作业在构建成功后清理同前缀的旧代（含已经不用的 `-early` 快照），
-  每个前缀最终只留「当前完整版 + 本周 dl」，10GB 配额不会被旧条目吃满
+手动排障用 `cache-clean.yml`：`mode=list` 只看不删、`rollover` 每前缀留一代、`prefix` 删指定前缀、`all` 全清。
 
-### 3. 额外插件
+---
 
-`config/extra-packages.config` 一行一个 `CONFIG_PACKAGE_<包>=y`，开关为 `true` 时逐条写入，
-为 `false` 时逐条写成 `# ... is not set`。加减插件只改这个文件，不用碰 workflow。
+## 加一个新机型
 
-默认清单对应 `MT7986额外插件选择.txt`：autoreboot / ddns(+cloudflare) / homeproxy(+sing-box) /
-ttyd / upnp / wechatpush / wol，以及它们的直接依赖。
+1. 建目录 `devices/<机型名>/`，放入 `config/`、`scripts/ci/`（可从最接近的机型复制）
+2. 复制最接近的 `build-*.yml`，把里面所有路径改成 `devices/<机型名>/...`，改 `name:`、`concurrency.group`、缓存前缀
+3. 在该机型脚本里确认 `$CI_DIR/../../config/` 的相对关系仍然成立（脚本位于 `scripts/ci/`，配置位于 `config/`，天然成立）
+4. 在根 README 的机型表里加一行
 
-> `autocore-arm`、`automount` 不在开关范围内 —— 它们是固件基础功能（概览页 CPU 温度、U 盘自动挂载），
-> 关掉会让 LuCI 首页报错，已固化在基础配置里。
+**不要**跨机型共享 `config/` 或 `scripts/`——隔离是这套结构的核心，宁可复制也不要耦合。
 
-## 改配置
+---
 
-**加/减插件** → 改 `config/extra-packages.config`
+## 约定
 
-**加机型**（别的分区布局）→ 改 `config/devices.txt`，选 `all` 时就会一起编
-
-**改固件默认值**（IP、主机名、SSID、打补丁）→ 改 `scripts/ci/diy-part2.sh`
-（必须在 defconfig 之前写 `.config`，否则会被重新展开剔除）
-
-**换 feeds 源 / 加第三方 feed** → 改 `scripts/ci/diy-part1.sh`
-
-**改基础配置**（内核选项、包选择）→ 建议本地 `make menuconfig` 后，
-把 `CONFIG_TARGET_*DEVICE*`、`CONFIG_DEFAULT_*`、额外插件那几行删掉，再覆盖 `config/base/<源码>.config`
-
-**缓存吃紧** → `Actions` → `Cache Clean`，前缀填 `mt7986-padavanonly-`，先 `dry_run=true` 看清楚
-
-## 常见坑
-
-| 现象 | 原因 / 处理 |
-| --- | --- |
-| `机型 X 不在当前源码树里` | 手填了源码树里没有的机型；`all` 则是 `config/devices.txt` 里某个机型该源码没有（`-ubi` 只有 `yuzhii0718` 有） |
-| `defconfig 后被丢弃`（verify 步骤硬失败） | 同上；这个检查就是为了不让你拿到「别的机器的固件」 |
-| 工具链编译报错、之前又能过 | 上游 bump 了 gcc/binutils，旧缓存不匹配：先用 `cache=disable` 冷编一次，再回 `enable` |
-| 缓存写不进去（`Cache size exceeded`） | 跑一次 `Cache Clean`，或把前缀填 `mt7986-` 全清后重跑 |
-| `make download` 连续 3 次失败 | 上游包地址挂了或被限流，日志里搜 `failed to download`；重跑通常能过 |
-| 编译在 300 分钟超时 | `all` 多机型 + 冷编译的正常边界；先 `toolchain-only` 预热，或拆成单机型编 |
-
-## 历史
-
-旧的四个手动 workflow（`openwrt-builder-x60.yml` / `-x60-new` / `-x60-pro` / `-x60-pro-new`）
-已合并到 `openwrt-builder.yml`，原文件仍在 git 历史里可查。
-原来的 `config/x60/.config`、`config/x60-pro/.config` 已清洗成 `config/base/*.config`。
-
-## License
-
-[MIT](LICENSE)
+- 基础配置里只放平台必需包；可开关的插件放 `extra-packages.config`，由 `extra_plugins` 输入控制
+- 机型符号（`CONFIG_TARGET_*_DEVICE_*`）不进基础配置，由各机型的 `gen-config.sh` 在 defconfig 前追加
+- 产物文件名保持上游默认（不加时间戳），Release 固定 tag 滚动覆盖
+- 每次构建把实际生效的 `.config`、`build-info.txt`（源码全 SHA + feeds commit）放进产物，便于复现

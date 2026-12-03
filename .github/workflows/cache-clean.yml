@@ -1,88 +1,149 @@
-# =============================================================
-# Cache Clean —— 手动清理构建缓存
-#
-# 用途：缓存配额（每仓库 10GB）吃紧、或者怀疑缓存被污染时用。
-# 默认 dry_run=true，先看清楚有哪些 key，再改成 false 真删。
-#
-# 建议前缀：
-#   mt7986-padavanonly-            该源码的全部缓存
-#   mt7986-padavanonly-openwrt-24.10-6.6   同上（分支写全）
-#   mt7986-yuzhii0718-             另一份源码
-# =============================================================
-
 name: Cache Clean
+
+# =============================================================
+# 缓存清理
+#   上游 OpenWRT-CI 每周把缓存全删光（他们每天定时编译）；本仓库是手动编译，
+#   全删的代价太大（下次冷编 1~2 小时），所以把「删什么」做成显式选项：
+#     list      只列出，不删（默认，先看清楚再动手）
+#     rollover  每个前缀只留最新一代（可定时跑）
+#     prefix    只删指定前缀下的全部条目
+#     all       全删（含 dl 与 Release 备份，慎用）
+# ★ dl 也参与 rollover 且只留最新一代：它只增不减，新一轮必是上一轮的超集，
+#   留旧的只会白占 10GB 配额、把工具链缓存挤出去。
+# =============================================================
 
 on:
   workflow_dispatch:
     inputs:
-      prefix:
-        description: '要清理的 key 前缀（必填），例：mt7986-padavanonly-'
+      mode:
+        description: '清理模式'
         required: true
-        type: string
-      dry_run:
-        description: '只列出不删除（先跑一次 true 看清楚，再改 false）'
-        required: true
-        default: 'true'
+        default: 'list'
         type: choice
         options:
-          - 'true'
-          - 'false'
+          - list
+          - rollover
+          - prefix
+          - all
+      prefix:
+        description: 'mode=prefix 时要删的前缀（如 zwrt-master-zx279133）'
+        required: false
+        default: ''
+  schedule:
+    # 每周一 04:20（UTC）做一次轮换；只删旧代，不会让缓存归零
+    - cron: '20 4 * * 1'
 
 permissions:
+  contents: read
   actions: write
 
 jobs:
   clean:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CACHE_RELEASE: cache-backup
+      MODE: ${{ github.event.inputs.mode || (github.event_name == 'schedule' && 'rollover' || 'list') }}
+      PREFIX: ${{ github.event.inputs.prefix || '' }}
     steps:
-      - name: List & clean caches
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          PREFIX: ${{ inputs.prefix }}
-          DRY_RUN: ${{ inputs.dry_run }}
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Show before
+        run: |
+          echo "===== 清理前 ====="
+          gh cache list -R "$GITHUB_REPOSITORY" --limit 200 \
+            --json key,sizeInBytes,createdAt \
+            --jq 'sort_by(.createdAt) | reverse | .[]
+                  | "\(.createdAt[0:16])  \(.sizeInBytes/1048576|floor)MB  \(.key)"'
+          gh cache list -R "$GITHUB_REPOSITORY" --limit 200 --json sizeInBytes \
+            --jq '"总占用 \(([.[].sizeInBytes] | add // 0) / 1048576 | floor) MB"'
+
+      - name: Clean
         run: |
           set -uo pipefail
+          DELETED=0
+          FAILED=0
 
-          if [ -z "${PREFIX}" ]; then
-            echo "::error::前缀不能为空 —— 不做「全删」这种操作"
-            exit 1
-          fi
-
-          echo "===== 当前仓库缓存 ====="
-          gh cache list -R "$GH_REPO" --limit 100 \
-            --json key,sizeInBytes,lastAccessedAt \
-            --jq '.[] | [(.sizeInBytes/1048576|floor|tostring)+" MB", .key, .lastAccessedAt] | @tsv' \
-            | sort -k2 | sed 's/^/  /' || echo "  （无）"
-
-          echo ""
-          echo "===== 匹配前缀 ${PREFIX} ====="
-          TARGETS=$(gh cache list -R "$GH_REPO" --key "$PREFIX" --limit 100 --json id,key \
-                     --jq '.[] | [.id,.key] | @tsv' 2>/dev/null || true)
-
-          if [ -z "$TARGETS" ]; then
-            echo "  没有匹配的缓存"
-            exit 0
-          fi
-          printf '%s\n' "$TARGETS" | awk -F'\t' '{printf "  %-60s id=%s\n", $2, $1}'
-
-          if [ "$DRY_RUN" = "true" ]; then
-            echo ""
-            echo "dry_run=true，未删除。确认无误后把 dry_run 改成 false 重跑。"
-            exit 0
-          fi
-
-          echo ""
-          FAIL=0
-          while IFS=$'\t' read -r id key; do
-            [ -n "${id:-}" ] || continue
-            if gh cache delete "$id" -R "$GH_REPO" 2>/dev/null; then
-              echo "  已删除 $key"
+          del() {  # del <id> <key>
+            if gh cache delete "$1" -R "$GITHUB_REPOSITORY" 2>/dev/null; then
+              echo "  ✅ $2"
+              DELETED=$((DELETED+1))
             else
-              echo "::warning::删除失败 $key"
-              FAIL=$((FAIL + 1))
+              echo "  ⚠️  失败 $2"
+              FAILED=$((FAILED+1))
             fi
-          done <<< "$TARGETS"
+          }
 
-          echo ""
-          echo "完成，失败 ${FAIL} 个"
+          case "$MODE" in
+            list)
+              echo "mode=list：只列出，不删除。"
+              echo "可用模式：rollover（每前缀留最新一代）/ prefix（删指定前缀）/ all（全删）"
+              ;;
+
+            rollover)
+              # 与 cache-keepalive 的分族规则一致：剥 -early、40 位提交号、6 位周号
+              KEEP=$(gh cache list -R "$GITHUB_REPOSITORY" --limit 200 \
+                       --json key,createdAt \
+                       --jq '[ .[] | select(.key | startswith("zwrt-")) ]
+                             | group_by(.key
+                                 | sub("-early$"; "")
+                                 | sub("-[0-9a-f]{40}$"; "")
+                                 | sub("-[0-9]{6}$"; ""))
+                             | map(
+                                 (sort_by(.createdAt) | reverse) as $g
+                                 | (($g | map(select(.key | endswith("-early") | not)) | first)
+                                    // $g[0]) | .key
+                               )
+                             | .[]')
+              echo "保留的 key："
+              printf '%s\n' "$KEEP" | sed 's/^/  /'
+              while IFS=$'\t' read -r id k; do
+                [ -n "${id:-}" ] || continue
+                printf '%s\n' "$KEEP" | grep -qx "$k" && continue
+                del "$id" "$k"
+              done <<< "$(gh cache list -R "$GITHUB_REPOSITORY" --limit 200 \
+                          --json id,key --jq '.[] | [.id,.key] | @tsv')"
+              ;;
+
+            prefix)
+              [ -n "$PREFIX" ] || { echo "::error::mode=prefix 需要填 prefix"; exit 1; }
+              echo "删除 ${PREFIX}* 的全部条目"
+              while IFS=$'\t' read -r id k; do
+                [ -n "${id:-}" ] || continue
+                del "$id" "$k"
+              done <<< "$(gh cache list -R "$GITHUB_REPOSITORY" --key "$PREFIX" --limit 200 \
+                          --json id,key --jq '.[] | [.id,.key] | @tsv')"
+              ;;
+
+            all)
+              echo "::warning::all 模式：删除本仓库全部 actions/cache 条目 + Release 备份"
+              while IFS=$'\t' read -r id k; do
+                [ -n "${id:-}" ] || continue
+                del "$id" "$k"
+              done <<< "$(gh cache list -R "$GITHUB_REPOSITORY" --limit 200 \
+                          --json id,key --jq '.[] | [.id,.key] | @tsv')"
+              if gh release view "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+                echo "删除 Release $CACHE_RELEASE"
+                gh release delete "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" -y --cleanup-tag 2>/dev/null || true
+              fi
+              ;;
+
+            *)
+              echo "::error::未知 mode=$MODE"; exit 1 ;;
+          esac
+
+          echo "完成：删除 $DELETED 个，失败 $FAILED 个"
+
+      - name: Show after
+        if: always()
+        run: |
+          echo "===== 清理后 ====="
+          gh cache list -R "$GITHUB_REPOSITORY" --limit 200 \
+            --json key,sizeInBytes,createdAt \
+            --jq 'sort_by(.createdAt) | reverse | .[]
+                  | "\(.createdAt[0:16])  \(.sizeInBytes/1048576|floor)MB  \(.key)"' || true
+          gh cache list -R "$GITHUB_REPOSITORY" --limit 200 --json sizeInBytes \
+            --jq '"总占用 \(([.[].sizeInBytes] | add // 0) / 1048576 | floor) MB"' || true

@@ -1,16 +1,23 @@
 # =============================================================
 # Build ImmortalWrt MT7986 —— 锐捷 X60 / X60 Pro 统一编译流水线
 #
-# 一次下拉解决四件事：
-#   1. 源码仓库（padavanonly 原版 / Yuzhii0718 二次开发）与分支
-#   2. 机型（X60 / X60 Pro，或 all = config/devices.txt 里列出的全部机型）
-#   3. 是否编译额外插件（清单：config/extra-packages.config）
-#   4. 工具链 + dl 下载缓存（参考 Actions-OpenWrt-AN758X / OpenWRT-CI）
+# 源码由「本仓库的 git 分支」决定，不是下拉框：
+#   分支 padavanonly → padavanonly/immortalwrt-mt798x-6.6
+#   分支 yuzhii0718  → Yuzhii0718/immortalwrt-mt798x-6.6-padavanonly
+#   在 Actions 页面右上角的 "Use workflow from" 选分支，就等于选源码。
+#   两个分支的文件完全一致，改完一个用 git push origin A:B 同步另一个。
+#
+# 下拉还剩四件事：
+#   1. 上游源码分支（openwrt-24.10-6.6 等）
+#   2. 机型（X60 / X60 Pro，或 all = devices/<源码>/config/devices.txt 里列出的全部机型）
+#   3. 是否编译额外插件（清单：devices/<源码>/config/extra-packages.config）
+#   4. 构建范围 / 缓存开关 / 是否发 Release
 #
 # 配置结构：
-#   config/base/<源码>.config        基础配置（不含机型符号、不含额外插件）
-#   config/extra-packages.config     额外插件清单
-#   机型 → 由 scripts/ci/gen-config.sh 在 defconfig 前追加设备符号
+#   devices/<源码>/config/base.config           基础配置（不含机型符号、不含额外插件）
+#   devices/<源码>/config/extra-packages.config 额外插件清单
+#   devices/<源码>/scripts/ci/*.sh              该源码专用的生成/校验/缓存脚本
+#   机型 → 由 devices/<源码>/scripts/ci/gen-config.sh 在 defconfig 前追加设备符号
 #
 # 缓存 key：mt7986-<源码>-<分支>-tc-<提交号>   （机型不进 key，两台机器共用一份）
 # 缓存清理：cache-rollover 每个前缀只留当前这一代
@@ -22,16 +29,8 @@ on:
   repository_dispatch:
   workflow_dispatch:
     inputs:
-      source:
-        description: '源码仓库：padavanonly，yuzhii0718'
-        required: true
-        default: padavanonly
-        type: choice
-        options:
-          - padavanonly
-          - yuzhii0718
       branch:
-        description: '源码分支。默认 openwrt-24.10-6.6'
+        description: '上游源码分支（不是本仓库分支）。默认 openwrt-24.10-6.6'
         required: true
         default: openwrt-24.10-6.6
         type: string
@@ -92,6 +91,7 @@ jobs:
     # 冷编译（工具链 + 全量包 + 多机型）约 100~180 分钟，留足余量
     timeout-minutes: 350
     outputs:
+      source: ${{ steps.resolve.outputs.source }}
       cache: ${{ steps.resolve.outputs.cache }}
       prefix: ${{ steps.cache-key.outputs.prefix }}
       tc_key: ${{ steps.cache-key.outputs.tc_key }}
@@ -104,12 +104,17 @@ jobs:
           persist-credentials: false
 
       # ---------------------------------------------------------------
-      # 输入解析：把下拉项翻译成地址、配置路径、命名
+      # 输入解析
+      #   源码不由下拉决定，而是看「从哪个 git 分支运行」：
+      #     分支 padavanonly → padavanonly 原版
+      #     分支 yuzhii0718  → Yuzhii0718 二次开发
+      #   两个分支的文件完全一致，只有运行时读到 ref_name 不同。
       # ---------------------------------------------------------------
       - name: Resolve inputs
         id: resolve
+        env:
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          SOURCE="${{ inputs.source || 'padavanonly' }}"
           BRANCH="${{ inputs.branch || 'openwrt-24.10-6.6' }}"
           DEVICE="${{ inputs.device || 'ruijie_rg-x60-new-expand' }}"
           EXTRA="${{ inputs.extra_plugins || 'true' }}"
@@ -117,14 +122,21 @@ jobs:
           CACHE="${{ inputs.cache || 'enable' }}"
           RELEASE="${{ inputs.upload_release || 'true' }}"
 
-          case "$SOURCE" in
+          case "$REF_NAME" in
             padavanonly)
+              SOURCE="padavanonly"
               REPO_URL="https://github.com/padavanonly/immortalwrt-mt798x-6.6.git" ;;
             yuzhii0718)
+              SOURCE="yuzhii0718"
               REPO_URL="https://github.com/Yuzhii0718/immortalwrt-mt798x-6.6-padavanonly.git" ;;
             *)
-              echo "::error::未知源码 '$SOURCE'，只支持 padavanonly / yuzhii0718"; exit 1 ;;
+              echo "::error::当前分支是 '${REF_NAME}'，判断不出用哪份源码"
+              echo "::error::请从 padavanonly 或 yuzhii0718 分支运行："
+              echo "::error::  Actions 页面右上角 'Use workflow from' 选分支 → Run workflow"
+              echo "::error::如果这是 master/main：它已经被拆成两个分支，改默认分支后再删即可"
+              exit 1 ;;
           esac
+          echo "源码: ${SOURCE}（由分支 ${REF_NAME} 决定）"
 
           # 分支先验证再 clone，省得跑到一半才发现写错
           if ! git ls-remote --exit-code --heads "$REPO_URL" "$BRANCH" >/dev/null 2>&1; then
@@ -133,7 +145,7 @@ jobs:
             exit 1
           fi
 
-          CONFIG_BASE="config/base/${SOURCE}.config"
+          CONFIG_BASE="devices/${SOURCE}/config/base.config"
           [ -f "$CONFIG_BASE" ] || { echo "::error::缺基础配置 $CONFIG_BASE"; exit 1; }
 
           SOURCE_SLUG=$(printf '%s' "$SOURCE" | tr -c 'A-Za-z0-9._-' '-')
@@ -177,7 +189,7 @@ jobs:
             echo ""
             echo "| 项 | 值 |"
             echo "| --- | --- |"
-            echo "| 源码 | \`${SOURCE}\` |"
+            echo "| 源码 | \`${SOURCE}\`（由分支 \`${REF_NAME}\` 决定） |"
             echo "| 仓库 | ${REPO_URL} |"
             echo "| 分支 | \`${BRANCH}\` |"
             echo "| 机型 | \`${DEVICE}\` |"
@@ -254,7 +266,7 @@ jobs:
         env:
           SOURCE_SLUG: ${{ steps.resolve.outputs.source_slug }}
           BRANCH_SLUG: ${{ steps.resolve.outputs.branch_slug }}
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/cache.sh" key "$BUILD_ROOT/openwrt"
+        run: bash "$GITHUB_WORKSPACE/devices/$SOURCE/scripts/ci/cache.sh" key "$BUILD_ROOT/openwrt"
 
       # ---------------------------------------------------------------
       # 恢复工具链缓存
@@ -275,7 +287,7 @@ jobs:
       - name: Prepare restored cache
         id: tc-prepare
         if: steps.resolve.outputs.cache == 'enable' && steps.tc-restore.outputs.cache-matched-key != ''
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/cache.sh" prepare "$BUILD_ROOT/openwrt"
+        run: bash "$GITHUB_WORKSPACE/devices/$SOURCE/scripts/ci/cache.sh" prepare "$BUILD_ROOT/openwrt"
 
       # ---------------------------------------------------------------
       # feeds + 自定义钩子
@@ -283,7 +295,7 @@ jobs:
       - name: diy-part1 (before feeds)
         run: |
           cd "$BUILD_ROOT/openwrt"
-          bash "$GITHUB_WORKSPACE/scripts/ci/diy-part1.sh"
+          bash "$GITHUB_WORKSPACE/devices/$SOURCE/scripts/ci/diy-part1.sh"
 
       - name: Update & install feeds
         run: |
@@ -297,7 +309,7 @@ jobs:
       - name: Generate .config
         run: |
           cd "$BUILD_ROOT/openwrt"
-          bash "$GITHUB_WORKSPACE/scripts/ci/gen-config.sh" \
+          bash "$GITHUB_WORKSPACE/devices/$SOURCE/scripts/ci/gen-config.sh" \
             "$BUILD_ROOT/openwrt" \
             "$GITHUB_WORKSPACE/$CONFIG_BASE" \
             "$DEVICE" \
@@ -306,7 +318,7 @@ jobs:
       - name: diy-part2 (before defconfig)
         run: |
           cd "$BUILD_ROOT/openwrt"
-          bash "$GITHUB_WORKSPACE/scripts/ci/diy-part2.sh"
+          bash "$GITHUB_WORKSPACE/devices/$SOURCE/scripts/ci/diy-part2.sh"
 
       # 唯一一次 defconfig：之后不再调用，避免写死的配置被重新展开剔除
       - name: Defconfig & verify
@@ -314,7 +326,7 @@ jobs:
           cd "$BUILD_ROOT/openwrt"
           # 不能 `make defconfig | tail`：退出码取的是 tail 的，失败会被吞掉
           make defconfig
-          bash "$GITHUB_WORKSPACE/scripts/ci/verify-config.sh" \
+          bash "$GITHUB_WORKSPACE/devices/$SOURCE/scripts/ci/verify-config.sh" \
             "$BUILD_ROOT/openwrt" "$DEVICE" "$EXTRA_PLUGINS"
 
       # ---------------------------------------------------------------
@@ -346,7 +358,7 @@ jobs:
           && steps.toolchain.outcome == 'success'
           && steps.tc-restore.outputs.cache-hit != 'true'
         continue-on-error: true
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/cache.sh" freeze "$BUILD_ROOT/openwrt"
+        run: bash "$GITHUB_WORKSPACE/devices/$SOURCE/scripts/ci/cache.sh" freeze "$BUILD_ROOT/openwrt"
 
       - name: Save toolchain cache (early)
         if: >-
@@ -498,7 +510,7 @@ jobs:
       - name: Freeze build_dir stamps (after compile)
         if: (!cancelled()) && steps.resolve.outputs.cache == 'enable'
         continue-on-error: true
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/cache.sh" freeze "$BUILD_ROOT/openwrt"
+        run: bash "$GITHUB_WORKSPACE/devices/$SOURCE/scripts/ci/cache.sh" freeze "$BUILD_ROOT/openwrt"
 
       - name: Save toolchain cache
         if: >-
@@ -517,7 +529,7 @@ jobs:
         if: always()
         continue-on-error: true
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/cache.sh" status "$BUILD_ROOT/openwrt" || true
+          bash "$GITHUB_WORKSPACE/devices/$SOURCE/scripts/ci/cache.sh" status "$BUILD_ROOT/openwrt" || true
           {
             echo ""
             echo "### 缓存"
@@ -628,4 +640,4 @@ jobs:
           PREFIX: ${{ needs.build.outputs.prefix }}
           TC_KEY: ${{ needs.build.outputs.tc_key }}
           DL_KEY: ${{ needs.build.outputs.dl_key }}
-        run: bash scripts/ci/cache.sh rollover
+        run: bash "$GITHUB_WORKSPACE/devices/${{ needs.build.outputs.source }}/scripts/ci/cache.sh" rollover

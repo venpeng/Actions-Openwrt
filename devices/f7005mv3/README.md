@@ -1,0 +1,88 @@
+# Actions-OpenWrt ZWRT —— 中兴 F7005MV3
+
+一条 GitHub Actions 流水线，编 **ZTE ZXHN F7005MV3**（`zte/zx279133`，内核 7.3）。
+
+- 源码：`https://github.com/fxfall/ZWRT`，分支 `master`
+- 机型：`zte_f7005mv3`（XG-PON ONU，NAND + UBI）
+- 代理：**homeproxy + sing-box**
+- 额外插件：见 `config/extra-packages.config`
+
+## 怎么用
+
+`Actions` → `Build ZWRT (ZTE F7005MV3)` → `Run workflow`，四个输入：
+
+| 输入 | 取值 | 说明 |
+| --- | --- | --- |
+| `extra_plugins` | `true`（默认） / `false` | 是否编译 `config/extra-packages.config` 里的插件（20 项） |
+| `cache` | `enable`（默认） / `disable` | `disable` = 不读不写缓存，冷编译排障用 |
+| `ccache` | `false`（默认） / `true` | 打开后首次多编一个 ccache，之后 target 侧重编更快 |
+| `upload_release` | `true` / `false` | `false` 只上传 Artifact，不发 Release |
+
+产物：Artifact `ZWRT_zte_f7005mv3_<日期>`（含 `config-zwrt-zte_f7005mv3-<日期>.config`
+和 `build-info.txt`），同时发布到 Release（tag `zwrt-zte_f7005mv3-<日期>-<run>`）。
+
+## 缓存设计
+
+重复编译快不快，取决于「工具链能不能复用」。这里的做法是：
+
+| 机制 | 说明 |
+| --- | --- |
+| key | `<源站>-<分支>-<SoC>-<上游提交号>`，如 `zwrt-master-zx279133-<sha>` |
+| restore-keys | `zwrt-master-zx279133-`，提交号变了也能命中上一代（前缀回退） |
+| 缓存内容 | `staging_dir/host*`（host + hostpkg，go 在这）、`staging_dir/tool*`（交叉编译器）、`.ccache` |
+| dl 缓存 | 单独一条 `zwrt-dl-master-<年周号>`，只按周滚动，构建失败也会保存 |
+| build_dir 戳 | 只把 `.prepared/.configured/.built` 这些**空文件戳**冻进 `staging_dir/host/.builddir-stamps`，不冻内容（build_dir 有 13~14 GB） |
+| 恢复后处理 | `cache.sh prepare`：还原戳 → 刷新非 target 的 stamp → 写 `tmp/.build` → 清 tools/toolchain 的 compile 戳（非精确命中时） |
+| 7 天回收兜底 | 同一份缓存打包存到 Release `cache-backup`，`cache-clean.yml` 维护 |
+| 保活 | `cache-keepalive.yml` 每 3 天按前缀恢复一次最新一代，刷新访问时间 |
+| 旧代清理 | 构建成功后 `cache-rollover` 作业删掉同前缀旧条目；每周一 `cache-clean` 再轮换一次 |
+
+**为什么必须冻 build_dir 的戳**：`include/host-build.mk` 的依赖链是
+`installed ← built ← configured ← prepared`，其中只有 `installed` 在
+`staging_dir` 里，另外三个在 `build_dir`。build_dir 不缓存 → 恢复后 make 认为
+「没编过」→ golang 从 go1.4 完整自举（多 20~40 分钟）。冻的只是几百个 0 字节空文件，
+zstd 后不到 10 KB。
+
+## 配置怎么组织
+
+```
+config/base/zte.config            基础配置（7539 行，已剥离机型/profile/插件符号）
+config/extra-packages.config      额外插件清单（20 项，按 自编译插件配置.txt）
+scripts/ci/gen-config.sh          基础配置 + 机型 + 插件 -> openwrt/.config
+scripts/ci/verify-config.sh       defconfig 后校验：目标/机型/内核/语言/插件/代理
+scripts/ci/cache.sh               缓存助手：key/prepare/freeze/rollover/pack/unpack/status
+.github/workflows/build-f7005mv3.yml（仓库根）          主流程
+.github/workflows/cache-keepalive.yml（仓库根）     缓存保活（每 3 天）
+.github/workflows/cache-clean.yml（仓库根）         缓存清理（每周轮换 + 手动模式）
+自编译插件配置.txt                 插件菜单路径备忘（人工参考，CI 不读）
+```
+
+`gen-config.sh` 干四件事：
+
+1. 拷基础配置，兜底清掉 `CONFIG_TARGET_zte_zx279133_DEVICE_*` / `PROFILE` / `DEFAULT_*`
+2. 追加机型符号 `CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3=y` + `CONFIG_TARGET_PROFILE="DEVICE_zte_f7005mv3"`
+3. 按 `extra_plugins` 逐条写插件：`true` 写 `=y`，`false` 写 `# CONFIG_x is not set`
+4. 校验机型真的存在于 `target/linux/zte/image/*.mk`，不存在直接失败
+
+机型符号必须追加而不是留在文件里 —— 否则换机型要改配置；而且 defconfig 会静默丢弃
+源码树里不存在的设备符号、回落到子目标默认机型，编出来是别的机器的固件。
+`verify-config.sh` 在 defconfig 后硬性检查这一点。
+
+## 换机型 / 换源码
+
+- **换 ZTE 机型**：`config/base/zte.config` 重新 menuconfig 导出覆盖；workflow 里改
+  `DEVICE`（如 `zte_g7615`），前缀里 SoC 不变，缓存继续复用。
+- **换源码**：改 workflow 的 `REPO_URL` / `REPO_BRANCH`；缓存前缀跟着 `<源站>-<分支>` 变，
+  不会串味。
+- **加插件**：只改 `config/extra-packages.config`，一行一条；依赖也写上，
+  这样 `extra_plugins=false` 时不会留下孤儿依赖包。
+
+## 常见坑
+
+| 现象 | 处理 |
+| --- | --- |
+| `feeds update` 报 `couldn't find remote ref` / `unable to read tree` | `feeds.conf.default` 里钉的提交在上游被 rebase 掉了；换一个可达的提交（本地 clone 后 `git cat-file -e <sha>^{commit}`） |
+| 冷编译很慢（1~2 小时） | 正常：内核 7.3 + 全量 world。第二次起命中缓存，工具链那 40~70 分钟会省掉 |
+| 恢复缓存后仍重编工具链 | 看日志里 `host 戳 installed=… built=…`；`built=0` 说明 `cache.sh freeze` 没跑或缓存是旧的 |
+| 缓存 7 天后消失 | `cache-keepalive.yml` 会每 3 天保活；也可以手动跑一次，或从 Release `cache-backup` 恢复（主流程会自动尝试） |
+| `Image too big` | 先 `extra_plugins=false` 跑通，再逐个加回来 |

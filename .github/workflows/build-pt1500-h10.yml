@@ -1,0 +1,667 @@
+name: Build PT1500-H10 (rtl9617c FIT)
+
+# ================================================================
+# P3TERX/AN758X 模板风格的极简云编译：
+#   仓库只放"定制层"（devices/pt1500-h10/diy-part1/2 + configs/ + files/ + scripts/），
+#   workflow 在 runner 上克隆上游源码 → 注入 → 配置 → 编译 → 发布。
+# ================================================================
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_branch:
+        description: '上游分支（默认 master；要编上游其它分支就填分支名）'
+        required: false
+        default: 'master'
+        type: string
+      upload_release:
+        description: '发布到 GitHub Release（按机型固定 tag，滚动覆盖）'
+        required: false
+        default: true
+        type: boolean
+      prune_release:
+        description: '上传后清理该 Release 里不属于本次产物的旧附件（只保留最新一次编译结果）'
+        required: false
+        default: true
+        type: boolean
+      build_initramfs:
+        description: '同时构建 initramfs 恢复镜像（救砖用，会多编一次内核，约 +8 分钟）'
+        required: false
+        default: false
+        type: boolean
+      extra_plugins:
+        description: '编译额外插件（清单：devices/pt1500-h10/configs/extra-packages.config）'
+        required: true
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pt1500-h10-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DEBIAN_FRONTEND: noninteractive
+  FORCE_UNSAFE_CONFIGURE: 1
+  BUILD_ROOT: /workdir
+  REPO_URL: https://github.com/crysister/rtl9617c-immortalwrt.git
+  # 上游分支：默认 master（取最新提交），表单里可改成上游其它分支
+  REPO_BRANCH: ${{ github.event.inputs.source_branch || 'master' }}
+  # 每次实际用到的 commit 会写进 SOURCE_HASH / build-info，便于事后追溯。
+  # 单机型：固定 PT1500-H10（diy-part2 / 产物命名 / Release 全用它）
+  TARGET_MODEL: youhua_pt1500_h10_2p5g
+  # 注意：必须用 inputs.*（布尔上下文）。github.event.inputs.* 是字符串，
+  # 字符串 'true' == true 在 GitHub 表达式里按数值比较（'true'->NaN）恒为 false，
+  # 曾导致 Release 步骤永远被 skip。
+  UPLOAD_RELEASE: ${{ github.event.inputs.upload_release == 'true' && 'true' || 'false' }}
+  # Release 是"滚动"语义（tag 固定），产物名不带时间戳，同名附件直接覆盖。
+  # prune 仍保留：用来清理历史上带时间戳命名遗留的旧附件，平时跑起来是空操作。
+  PRUNE_RELEASE: ${{ github.event.inputs.prune_release == 'true' && 'true' || 'false' }}
+  # 默认不编 initramfs-recovery：它要单独再编一遍内核，约多花 8 分钟。
+  # 需要救砖镜像时在 Run workflow 里勾上即可。
+  BUILD_INITRAMFS: ${{ github.event.inputs.build_initramfs == 'true' && 'true' || 'false' }}
+  # 额外插件开关 -> diy-part2.sh 的 EXTRA_PLUGINS。
+  # 只有明确填 'false' 才关闭；留空/其它值一律按 'true' 处理（默认编插件）。
+  EXTRA_PLUGINS: ${{ github.event.inputs.extra_plugins == 'false' && 'false' || 'true' }}
+  # ccache：命中后 kernel / 用户态包基本不用重编，是最省时间的一层缓存。
+  # 目录由 rules.mk 决定：CONFIG_CCACHE_DIR 为空 -> $(TOPDIR)/.ccache，
+  # 也就是 <源码根>/.ccache（不是 staging_dir）。下面三处都缓存，兜住上游改默认值。
+  CCACHE_MAXSIZE: 1200M
+  CCACHE_COMPRESS: 'true'
+  CCACHE_NOHASHDIR: 'true'
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    name: FIT / rtl9617c / PT1500-H10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 480
+
+    steps:
+      - name: Checkout build assets
+        uses: actions/checkout@v5
+
+      - name: Normalize line endings (CRLF -> LF)
+        run: |
+          set -eu
+          n=0
+          while IFS= read -r -d '' f; do
+            if grep -q $'\r' "$f" 2>/dev/null; then
+              sed -i 's/\r$//' "$f"
+              n=$((n+1))
+            fi
+          done < <(find "$GITHUB_WORKSPACE" -name .git -prune -o -type f \
+              \( -name '*.sh' -o -name '*.py' -o -name '*.mk.inc' -o -name '*.mk' \
+                 -o -name '*.c' -o -name '*.h' -o -name '*.uc' \
+                 -o -name '*.dts' -o -name '*.dtsi' -o -name '*.patch' \
+                 -o -path '*/files/etc/*' \) -print0)
+          echo "LINE_ENDING_OK normalized=$n"
+
+      # =========================================================
+      # 1. 释放磁盘 + 编译环境（合并原两步）
+      # =========================================================
+      - name: Free disk space & install build dependencies
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                      /usr/local/share/boost /usr/share/swift
+          sudo docker image prune --all --force 2>/dev/null || true
+          sudo apt-get clean
+          sudo swapoff -a 2>/dev/null || true
+          sudo rm -f /swapfile
+          sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile
+          sudo mkswap /swapfile && sudo swapon /swapfile
+
+          sudo apt-get update -yqq
+          # 依赖清单与旧仓库一致（已在 ubuntu-24.04 跑通）
+          sudo apt-get install -y --no-install-recommends \
+            asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang clang-18 cmake cpio curl device-tree-compiler flex gawk \
+            gettext git g++-multilib gcc-multilib gperf help2man intltool \
+            libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev \
+            libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool libyaml-dev lld lld-18 llvm llvm-18 ninja-build p7zip-full patch pkgconf \
+            python3 python3-docutils python3-pip python3-ply python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
+            uglifyjs unzip wget xmlto xxd zlib1g-dev zstd
+          # rtl9617c-pon-control 的 OMCI 部分用 Rust 编译（新上游 feed 的
+          # submodule），需要 cargo + aarch64-unknown-linux-musl target。
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+              | sh -s -- -y --profile minimal
+            . "$HOME/.cargo/env"
+          fi
+          if command -v rustup >/dev/null 2>&1; then
+            rustup target add aarch64-unknown-linux-musl
+          else
+            echo "::warning::rustup 不可用；rtl9617c-pon-control 可能编译失败"
+          fi
+
+          sudo mkdir -p "$BUILD_ROOT"
+          sudo chown "$USER:$USER" "$BUILD_ROOT"
+          sudo timedatectl set-timezone "$TZ"
+          df -hT / "$BUILD_ROOT"; free -h
+
+      # =========================================================
+      # 2. 克隆上游源码
+      # =========================================================
+      - name: Clone source code
+        run: |
+          set -e
+          cd "$BUILD_ROOT"
+          git clone "$REPO_URL" -b "$REPO_BRANCH" --single-branch --depth=1 openwrt
+          cd openwrt
+          echo "SOURCE_HASH=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+          # 全 SHA 只进 build-info / Release 说明：短 SHA 给人看方便，
+          # 但真要靠它复现时，全 SHA 才不会因前缀重名挑错对象。
+          echo "SOURCE_FULL=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          ln -sfn "$BUILD_ROOT/openwrt" "$GITHUB_WORKSPACE/openwrt"
+
+          test -f target/linux/rtl9617c/image/Makefile
+          test -f target/linux/rtl9617c/dts/rtk-taurus.dtsi
+          echo "source: $(git rev-parse HEAD)"
+
+      # =========================================================
+      # 3. 缓存：dl（源码包）+ toolchain/host（工具链）+ ccache + feeds
+      #
+      #    冷编译 ≈ 55 分钟，其中工具链 10~12 分钟、内核+包 25 分钟。
+      #    工具链 / ccache / feeds 三层都带上 SOURCE_HASH 与"配置指纹"：
+      #      * 上游 master 没前进、diy/config 没变时命中 -> 跳过工具链重编；
+      #      * 源码或 diy/config 一变就换 key -> 绝不拿旧工具链编新代码。
+      #    所有缓存都 continue-on-error：命中不了就退回全量编译，不会让构建失败。
+      # =========================================================
+      - name: Resolve cache key
+        id: resolve
+        run: |
+          echo "week=$(date +%Y%W)" >> "$GITHUB_OUTPUT"
+          # 配置指纹：基础配置 + 额外插件清单 + diy 脚本 + 校验脚本任一变化都要换 key
+          # （reference.config 只是存档，不参与构建，不进指纹）
+          fp=$( { cat devices/pt1500-h10/configs/pt-1500-h10.config devices/pt1500-h10/configs/extra-packages.config; sha256sum devices/pt1500-h10/diy-part1.sh devices/pt1500-h10/diy-part2.sh devices/pt1500-h10/scripts/*; } \
+                | sha256sum | cut -c1-12 )
+          echo "cfg=$fp" >> "$GITHUB_OUTPUT"
+          echo "cache cfg=$fp source=$SOURCE_HASH week=$(date +%Y%W)"
+
+      - name: Restore dl cache
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: ${{ env.BUILD_ROOT }}/openwrt/dl
+          # 命名空间统一为 pt1500h10-。restore-keys 里保留旧的 pt1570-r10- 前缀，
+          # 改名不会让已有 dl 缓存失效：首次仍命中旧条目，之后按新前缀写新的。
+          key: pt1500h10-dl-${{ steps.resolve.outputs.week }}
+          restore-keys: |
+            pt1500h10-dl-
+            pt1570-r10-dl-
+
+      # 工具链 + host 工具：这两块是"每次都要重来"的固定开销，
+      # 缓存后 make 会直接复用 staging_dir 里的二进制与 stamp，跳过重编。
+      - name: Restore toolchain & host tools cache
+        id: tc_restore
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: |
+            ${{ env.BUILD_ROOT }}/openwrt/staging_dir/host
+            ${{ env.BUILD_ROOT }}/openwrt/staging_dir/toolchain-*
+            ${{ env.BUILD_ROOT }}/openwrt/build_dir/toolchain-*
+          key: pt1500h10-tc-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
+          restore-keys: |
+            pt1500h10-tc-${{ env.SOURCE_HASH }}-
+            pt1570-tc-${{ env.SOURCE_HASH }}-
+
+      # ccache：内容寻址，配置只改 rootfs 时命中率极高（kernel / wpad / luci 都命中）
+      - name: Restore ccache
+        id: ccache_restore
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: |
+            ${{ env.BUILD_ROOT }}/openwrt/.ccache
+            ${{ env.BUILD_ROOT }}/openwrt/staging_dir/ccache
+            ~/.ccache
+          key: pt1500h10-ccache-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
+          restore-keys: |
+            pt1500h10-ccache-${{ env.SOURCE_HASH }}-
+            pt1570-ccache-${{ env.SOURCE_HASH }}-
+
+      # feeds：整目录缓存，命中后 feeds update 只做增量 pull（几十秒）
+      - name: Restore feeds cache
+        id: feeds_restore
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: ${{ env.BUILD_ROOT }}/openwrt/feeds
+          key: pt1500h10-feeds-${{ env.SOURCE_HASH }}
+          restore-keys: |
+            pt1500h10-feeds-
+            pt1570-feeds-
+
+      # =========================================================
+      # 4. feeds → diy-part1 → files → diy-part2
+      # =========================================================
+      - name: Update and install feeds
+        working-directory: ${{ env.BUILD_ROOT }}/openwrt
+        run: |
+          set -e
+          # feeds 缓存是"整目录快照 + 增量 pull"。上游一旦 rebase / 强制推送，
+          # 缓存里的 .git 就指向已不存在的对象，增量更新会报
+          # "unable to read tree" / "couldn't find remote ref" 直接中断整次构建
+          # （Actions-Openwrt 的 acrh17 分支踩过）。这里失败即清空重拉一次。
+          if ! ./scripts/feeds update -a; then
+            echo "::warning::feeds update 增量失败（上游 rebase/强推？），清空 feeds 后全新拉取"
+            rm -rf feeds
+            ./scripts/feeds update -a
+          fi
+          ./scripts/feeds install -a
+          # Windows/9p 同步过的 feed 权限必须收敛，rpcd 拒绝 world-writable handler
+          chmod -R go-w feeds/luci feeds/packages 2>/dev/null || true
+          find feeds/luci -path '*/root/usr/share/rpcd/ucode/*' -type f -exec chmod 0755 {} + 2>/dev/null || true
+          find feeds/luci -path '*/root/usr/share/rpcd/acl.d/*.json' -type f -exec chmod 0644 {} + 2>/dev/null || true
+
+      - name: Run diy-part1.sh (feeds 去环)
+        working-directory: ${{ env.BUILD_ROOT }}/openwrt
+        env:
+          ASSETS: ${{ github.workspace }}
+          DTS_STATUS: verified
+        run: bash "$GITHUB_WORKSPACE/devices/pt1500-h10/diy-part1.sh"
+
+      - name: Save feeds cache
+        if: steps.feeds_restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ env.BUILD_ROOT }}/openwrt/feeds
+          key: pt1500h10-feeds-${{ env.SOURCE_HASH }}
+
+      - name: Apply custom rootfs files
+        run: |
+          set -e
+          cp -a "$GITHUB_WORKSPACE/devices/pt1500-h10/files" "$BUILD_ROOT/openwrt/files"
+          # 关键：Git 仓库里的权限位不可靠（网页上传一律 100644），
+          # uci-defaults 脚本丢了 +x 就永远不会执行。统一补 0755。
+          find "$BUILD_ROOT/openwrt/files" -type f -exec chmod 0755 {} + 2>/dev/null || true
+          n_exec=$(find "$BUILD_ROOT/openwrt/files/etc/uci-defaults" -type f -perm -u+x | wc -l)
+          [ "$n_exec" -ge 1 ] || { echo "::error::files/etc/uci-defaults 下没有可执行脚本，首启不会生效"; exit 1; }
+          echo "custom rootfs files: $(find "$GITHUB_WORKSPACE/devices/pt1500-h10/files" -type f | wc -l) 个，uci-defaults 可执行 $n_exec 个"
+
+      - name: Load config & run diy-part2.sh (defaults + assertions)
+        working-directory: ${{ env.BUILD_ROOT }}/openwrt
+        env:
+          ASSETS: ${{ github.workspace }}
+          BUILD_INITRAMFS: ${{ env.BUILD_INITRAMFS }}
+          EXTRA_PLUGINS: ${{ env.EXTRA_PLUGINS }}
+        run: |
+          set -e
+          rm -f .config
+          # 基础配置只含平台必需包；可开关的插件由 diy-part2.sh 按 EXTRA_PLUGINS
+          # 从 devices/pt1500-h10/configs/extra-packages.config 注入（真源是这个清单，不是本文件）。
+          cat "$GITHUB_WORKSPACE/devices/pt1500-h10/configs/pt-1500-h10.config" >> .config
+          bash "$GITHUB_WORKSPACE/devices/pt1500-h10/diy-part2.sh"
+
+      - name: Run static preflight
+        working-directory: ${{ github.workspace }}
+        env:
+          ASSETS: ${{ github.workspace }}
+          WRT: ${{ env.BUILD_ROOT }}/openwrt
+        run: bash "$GITHUB_WORKSPACE/devices/pt1500-h10/scripts/preflight.sh"
+
+      # =========================================================
+      # 5. 编译
+      # =========================================================
+      - name: Download sources
+        working-directory: ${{ env.BUILD_ROOT }}/openwrt
+        run: |
+          make package/base-files/clean >/dev/null 2>&1 || true
+          # 下载是网络瓶颈，并发开得比核数大得多才有意义
+          make download -j"$(( $(nproc) * 4 ))"
+
+      - name: Compile the firmware
+        id: compile
+        working-directory: ${{ env.BUILD_ROOT }}/openwrt
+        run: |
+          set -o pipefail
+          LOG="$GITHUB_WORKSPACE/build.log"
+          : > "$LOG"
+          # 4 核 runner 上 -j4 经常在链接阶段空等，-j6 更贴合 16GB/4vCPU（实测约快 10%）
+          JOBS=$(( $(nproc) + 2 ))
+          echo "make -j$JOBS (nproc=$(nproc))"
+          # kconfig 的 syncconfig 遇到没有值的可见符号会打印 (NEW) 并读 stdin；
+          # CI 的 stdin 是 /dev/null，fgets 拿到 EOF 后 --syncconfig 退 1，顶层
+          # 报 include/config/auto.conf.cmd 缺失。喂空行让它按默认值回答，
+          # 兜住 config-6.18 未覆盖到的新增符号（关键符号仍由 preflight 断言）。
+          if make -j"$JOBS" < <(yes '') 2>&1 | tee -a "$LOG"; then
+            echo "PARALLEL_BUILD_OK=True"
+          elif make -j1 V=s < <(yes '') 2>&1 | tee -a "$LOG"; then
+            echo "SERIAL_BUILD_OK=True"
+          else
+            echo "::group::BUILD FAILED - last 120 lines"
+            tail -n 120 "$LOG"
+            echo "::endgroup::"
+            grep -E 'Error [0-9]|^make(\[[0-9]+\])?: \*\*\*|error:|No such file|No space left|Killed|undefined reference' "$LOG" \
+              | tail -n 8 | tr -d '\r' | while IFS= read -r l; do echo "::error::${l//%/%25}"; done
+            exit 1
+          fi
+          # ccache 命中率直接决定下次能快多少，打进日志方便复盘
+          if command -v ccache >/dev/null 2>&1; then
+            echo "::group::ccache stats"
+            ccache -s 2>/dev/null | head -14 || true
+            echo "::endgroup::"
+          fi
+          echo "status=success" >> "$GITHUB_OUTPUT"
+          df -hT /
+
+      - name: Save dl cache
+        if: success()
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ env.BUILD_ROOT }}/openwrt/dl
+          key: pt1500h10-dl-${{ steps.resolve.outputs.week }}
+
+      # 工具链/ccache 只在"没命中"时上传：命中过就不必再压一遍（cache 不可覆盖）
+      - name: Save toolchain & host tools cache
+        if: steps.compile.outputs.status == 'success' && steps.tc_restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: |
+            ${{ env.BUILD_ROOT }}/openwrt/staging_dir/host
+            ${{ env.BUILD_ROOT }}/openwrt/staging_dir/toolchain-*
+            ${{ env.BUILD_ROOT }}/openwrt/build_dir/toolchain-*
+          key: pt1500h10-tc-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
+
+      - name: Save ccache
+        if: steps.compile.outputs.status == 'success' && steps.ccache_restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: |
+            ${{ env.BUILD_ROOT }}/openwrt/.ccache
+            ${{ env.BUILD_ROOT }}/openwrt/staging_dir/ccache
+            ~/.ccache
+          key: pt1500h10-ccache-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
+
+      # =========================================================
+      # 6. 产物校验：files/ 逐文件比对 rootfs + sysupgrade 可启动性
+      # =========================================================
+      - name: Verify image payload (rootfs files)
+        working-directory: ${{ env.BUILD_ROOT }}/openwrt
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, sys
+          assets = pathlib.Path(os.environ["GITHUB_WORKSPACE"]) / "devices/pt1500-h10" / "files"
+          roots = list(pathlib.Path(".").glob("build_dir/target-*/root-rtl9617c*"))
+          if not roots:
+              sys.exit("ERROR: 找不到 build_dir/target-*/root-rtl9617c*")
+          root = roots[0]
+          files = [p for p in assets.rglob("*") if p.is_file()]
+          missing = []
+          for f in files:
+              rel = f.relative_to(assets)
+              tgt = root / rel
+              if not tgt.exists():
+                  missing.append(("MISSING", str(rel)))
+              elif tgt.read_bytes() != f.read_bytes():
+                  missing.append(("MISMATCH", str(rel)))
+          nbin = sum(1 for f in files if f.suffix == ".bin")
+          ntxt = sum(1 for f in files if f.suffix == ".txt")
+          print(f"payload check: {len(files)} files (bin={nbin}, txt={ntxt})")
+          if missing:
+              for kind, rel in missing[:20]:
+                  print(f"::error::{kind}: {rel}")
+              sys.exit(f"ERROR: {len(missing)} 个文件缺失或不符（WiFi 固件/射频表未进镜像）")
+
+          # 校准提取尺寸断言：驱动按 sizeof(struct rtl_ax_board_cal)=284 严格校验，
+          # 4096 整块提取会让 probe 直接 -EINVAL（真机已验证，这次无线全无的根因）。
+          # 防止旧版脚本混进镜像：284 必须在，4096 提取绝不允许出现。
+          print("FACTORY_BLOB: 跳过（H10 无 WiFi，镜像不含天线校准分区）")
+          bad_perm = []
+          for f in files:
+              rel = str(f.relative_to(assets))
+              if not rel.startswith(("etc/init.d/", "etc/uci-defaults/")):
+                  continue
+              tgt = root / rel
+              # 用权限位判断（CI 是 Linux；用 os.access 在 root 下对 644 也会返回
+              # True，会漏掉要抓的情况）。非 POSIX 环境（本地 Windows 预演）跳过。
+              if os.name == "posix" and not (tgt.stat().st_mode & 0o111):
+                  bad_perm.append(f"{rel} (mode {oct(tgt.stat().st_mode & 0o777)})")
+          if bad_perm:
+              for rel in bad_perm:
+                  print(f"::error::NOT_EXECUTABLE: {rel}")
+              sys.exit(f"ERROR: {len(bad_perm)} 个注入的 rootfs 脚本没有执行权限，首启不会运行")
+          print(f"ROOTFS_EXEC_OK=True (perm check {'enforced' if os.name == 'posix' else 'skipped: non-posix'})")
+
+          print("PAYLOAD_OK=True")
+          PY
+
+      - name: Verify sysupgrade bootability (FIT structure + fit0 bootargs)
+        working-directory: ${{ env.BUILD_ROOT }}/openwrt
+        run: |
+          set -e
+          # 按本次选择的机型精确匹配：defconfig 后只应有 1 个机型，
+          # 用变量而不是写死，保证与 diy-part2 的 TARGET_MODEL 一致。
+          ITB=$(find bin/targets -name "*${TARGET_MODEL}-squashfs-sysupgrade.itb" | head -1)
+          [ -n "$ITB" ] || {
+            echo "::error::未找到 ${TARGET_MODEL} 的 squashfs-sysupgrade.itb（产出的机型不对？）"
+            find bin/targets -name '*.itb' || true
+            exit 1
+          }
+          python3 "$GITHUB_WORKSPACE/devices/pt1500-h10/scripts/verify-fit-boot.py" "$ITB"
+          echo "FIT_BOOT_OK=True $ITB"
+
+      # =========================================================
+      # 7. 整理产物 + 校验和 + 发布
+      # =========================================================
+      - name: Organize files
+        id: organize
+        if: steps.compile.outputs.status == 'success'
+        run: |
+          cd "$BUILD_ROOT"/openwrt/bin/targets/*/*
+          rm -rf packages
+          # 防御：若其它机型仍被构建出来，产物里会混入非所选机型的固件，
+          # 用户极易刷错。只保留含 TARGET_MODEL 的文件，其它机型的 .itb/.bin 一律丢弃
+          # （用后缀判断而不是写死机型名：上游增减机型都不用改这里）。
+          for f in *; do
+            [ -f "$f" ] || continue
+            case "$f" in
+              *"${TARGET_MODEL}"*) continue ;;
+              *.itb|*.bin)
+                echo "drop 非所选机型($TARGET_MODEL)产物: $f"; rm -f -- "$f" ;;
+            esac
+          done
+          # 把本次实际生效的 .config 和构建元信息放进固件目录：
+          # 二者都会随 artifact / Release 一起发布（Release 传的是 $FIRMWARE/*）。
+          # 文件名保持上游默认（不加时间戳），Release 同名覆盖。
+          if [ -f "$GITHUB_WORKSPACE/Config-final.txt" ]; then
+            cp "$GITHUB_WORKSPACE/Config-final.txt" "./config-${TARGET_MODEL}.config"
+            echo "已附上本次 .config（$(wc -l < "./config-${TARGET_MODEL}.config") 行）"
+          else
+            echo "::warning::未找到 Config-final.txt，产物里不会有 .config"
+          fi
+          # 记录 feeds 各仓库的实际 commit：可复现的另一半在 feeds。
+          # 只记源码 SHA 不够——feeds 是浮动分支，内容天天在变，
+          # 源码 commit 相同但两天后编译，产物可能已经不同。
+          FEEDS_PINS=$(for d in "$BUILD_ROOT"/openwrt/feeds/*/; do
+            [ -d "$d/.git" ] || continue
+            printf '%s@%s ' "$(basename "$d")" "$(git -C "$d" rev-parse --short HEAD 2>/dev/null)"
+          done)
+          {
+            echo "MODEL=${TARGET_MODEL}"
+            echo "SOURCE=crysister/rtl9617c-immortalwrt@${SOURCE_FULL:-$SOURCE_HASH}"
+            echo "SOURCE_BRANCH=${REPO_BRANCH}"
+            echo "FEEDS=${FEEDS_PINS}"
+            echo "EXTRA_PLUGINS=${EXTRA_PLUGINS}"
+            echo "CONFIG_LINES=$(wc -l < "./config-${TARGET_MODEL}.config" 2>/dev/null || echo '?')"
+            echo "BUILD_TIME=$(date '+%Y-%m-%d %H:%M:%S %Z')"
+            echo "BUILD_RUN=${GITHUB_RUN_NUMBER:-local}"
+            echo "BUILD_URL=${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-unknown}/actions/runs/${GITHUB_RUN_ID:-0}"
+          } > build-info.txt
+          echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Checksum firmware
+        if: steps.organize.outputs.status == 'success'
+        run: |
+          cd "$FIRMWARE"
+          # 产物保留上游默认文件名（不加时间戳）：Release 用固定 tag 滚动发布，
+          # 同名附件直接覆盖，不会越堆越多，也不依赖按时间戳匹配。
+          # 编译时间只写进 Release 说明与 build-info.txt，不进文件名。
+          echo "FW_TS=$(date '+%Y-%m-%d %H:%M:%S') (Shanghai)" >> "$GITHUB_ENV"
+          rm -f sha256sums
+          sha256sum * > sha256sums 2>/dev/null || true
+          ls -la
+
+      - name: Upload firmware artifact
+        if: steps.organize.outputs.status == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pt1500-h10-fit-${{ env.TARGET_MODEL }}
+          path: ${{ env.FIRMWARE }}
+          retention-days: 30
+
+      # 只上传一个 artifact（上面那个全套）。之前还有个只装 .itb 的
+      # sysupgrade-itb-*，但整套 44.7 MB 里 itb 本身就占 44.6 MB，
+      # 单件包几乎不省空间，纯冗余。要刷机直接下这个全套包，
+      # 或者去 Release 拿不打包的裸 .itb。
+
+      - name: Upload build log (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pt1500-h10-build-log
+          path: build.log
+          retention-days: 14
+
+      - name: Generate release
+        id: tag
+        if: env.UPLOAD_RELEASE == 'true' && steps.compile.outputs.status == 'success'
+        run: |
+          if [ -z "$FIRMWARE" ] || [ -z "$(ls -A "$FIRMWARE" 2>/dev/null)" ]; then
+            echo "::warning::固件目录为空，跳过 Release"; exit 0
+          fi
+          # 固定 tag（滚动覆盖）：去掉厂商前缀、下划线转连字符
+          # youhua_pt1500_h10_2p5g -> pt1500-h10-2p5g
+          RELEASE_TAG="${TARGET_MODEL#*_}"
+          RELEASE_TAG="${RELEASE_TAG//_/-}"
+          {
+            echo "## ${TARGET_MODEL} 自动编译固件（UBI）"
+            echo ""
+            echo "| 项目 | 值 |"
+            echo "|---|---|"
+            echo "| 机型 | \`${TARGET_MODEL}\` |"
+            echo "| 源码 | crysister/rtl9617c-immortalwrt @ \`${SOURCE_HASH}\` |"
+            echo "| 编译时间 | ${FW_TS:-$(date '+%Y-%m-%d %H:%M:%S')} (Shanghai) |"
+            echo ""
+            echo '```'
+            (cd "$FIRMWARE" && sha256sum * 2>/dev/null | grep -v sha256sums)
+            echo '```'
+            echo ""
+            echo "> 刷入请用 \`*-${TARGET_MODEL}-squashfs-sysupgrade.itb\`（不要用 initramfs-recovery，"
+            echo "> 那是内存态恢复镜像，重启即失）。启动串口出现"
+            echo "> \`mapped 1 uImage.FIT filesystem sub-image as /dev/fit0\` 即为正常。"
+            echo ""
+            echo "> 本 Release 为滚动发布：每次编译完成后会删除不属于本次产物的旧附件，"
+            echo "> 只保留最新一次结果。需要旧版本请到 Actions 对应 run 的 Artifacts 下载"
+            echo "> （保留 30 天），或用旧的 commit 重新编译。"
+          } >> release.txt
+          echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      # 先记下"本次产物清单"，上传成功后再按它反删其余附件。
+      # 顺序刻意是「先传后删」：万一上传失败，旧产物仍在，不会出现空 Release。
+      - name: Record release asset whitelist
+        id: keep
+        if: steps.tag.outputs.status == 'success'
+        run: |
+          set -eu
+          keep="$RUNNER_TEMP/release-keep.txt"
+          : > "$keep"
+          for f in "$FIRMWARE"/*; do
+            [ -f "$f" ] && basename "$f" >> "$keep"
+          done
+          sort -o "$keep" "$keep"
+          echo "本次产物 $(grep -c . "$keep" || true) 个："
+          cat "$keep"
+          echo "path=$keep" >> "$GITHUB_OUTPUT"
+
+      - name: Upload firmware to release
+        uses: softprops/action-gh-release@v2
+        if: steps.tag.outputs.status == 'success'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.tag.outputs.release_tag }}
+          name: ${{ env.TARGET_MODEL }} UBI (rolling)
+          body_path: release.txt
+          make_latest: true
+          files: ${{ env.FIRMWARE }}/*
+          fail_on_unmatched_files: false
+
+      # 删除 Release 里不属于本次产物的旧附件（旧时间戳的 .itb 等）。
+      # 三道护栏，宁可不删也不误删：
+      #   1) 清单为空/不存在 -> 直接跳过（否则 grep 失败会被当成"不匹配"而删光）
+      #   2) 待删数 == 现有总数 -> 说明清单与附件完全不相交，多半是解析异常，中止
+      #   3) 单个删除失败只 warning：清理是"锦上添花"，不能把已成功的发布判成失败
+      - name: Prune stale release assets
+        if: steps.tag.outputs.status == 'success' && env.PRUNE_RELEASE == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.release_tag }}
+          KEEP: ${{ steps.keep.outputs.path }}
+        run: |
+          set -eu
+          if [ -z "${KEEP:-}" ] || [ ! -s "$KEEP" ]; then
+            echo "::warning::本次产物清单为空，跳过清理（避免误删全部附件）"; exit 0
+          fi
+          if ! gh release view "$TAG" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/have.txt" 2>/dev/null; then
+            echo "::warning::读取 Release $TAG 的附件列表失败，跳过清理"; exit 0
+          fi
+          TOTAL=$(grep -c . "$RUNNER_TEMP/have.txt" || true)
+          KEPT=$(grep -c . "$KEEP" || true)
+          echo "Release $TAG 现有附件 $TOTAL 个，本次清单 $KEPT 个"
+
+          # 先算出待删清单，做"完全不相交"的兜底判断，再动手删
+          : > "$RUNNER_TEMP/stale.txt"
+          MATCH=0
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            if grep -Fqx -- "$name" "$KEEP"; then
+              MATCH=$((MATCH+1))
+            else
+              printf '%s\n' "$name" >> "$RUNNER_TEMP/stale.txt"
+            fi
+          done < "$RUNNER_TEMP/have.txt"
+          STALE=$(grep -c . "$RUNNER_TEMP/stale.txt" || true)
+
+          if [ "$TOTAL" -gt 0 ] && [ "$MATCH" -eq 0 ]; then
+            echo "::warning::清单与现有附件零交集（stale=$STALE/$TOTAL），疑似解析异常，中止清理"
+            exit 0
+          fi
+
+          REMOVED=0
+          FAILED=0
+          while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            if gh release delete-asset "$TAG" "$name" --yes >/dev/null 2>&1; then
+              echo "removed: $name"; REMOVED=$((REMOVED+1))
+            else
+              echo "::warning::删除附件失败: $name"
+              FAILED=$((FAILED+1))
+            fi
+          done < "$RUNNER_TEMP/stale.txt"
+          echo "PRUNE_OK tag=$TAG before=$TOTAL kept=$KEPT stale=$STALE removed=$REMOVED failed=$FAILED"
+          {
+            echo "### Release 清理"
+            echo ""
+            echo "| 项目 | 值 |"
+            echo "|---|---|"
+            echo "| tag | \`$TAG\` |"
+            echo "| 清理前附件 | $TOTAL |"
+            echo "| 本次保留 | $KEPT |"
+            echo "| 已删除旧附件 | $REMOVED |"
+            echo "| 删除失败 | $FAILED |"
+          } >> "$GITHUB_STEP_SUMMARY"
