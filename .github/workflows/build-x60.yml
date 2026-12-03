@@ -23,7 +23,7 @@
 # 缓存清理：cache-rollover 每个前缀只留当前这一代
 # =============================================================
 
-name: Build ImmortalWrt MT7986
+name: Build RuiJie X60 & X60 Pro
 
 on:
   repository_dispatch:

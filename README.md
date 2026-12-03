@@ -10,13 +10,13 @@
 
 | 机型 | 源码 | 产物 | Workflow |
 |---|---|---|---|
-| **锐捷 X60 / X60 Pro**（padavanonly） | `padavanonly/mt7986` | `sysupgrade.bin` | `build-mt7986.yml` |
-| **锐捷 X60 / X60 Pro**（yuzhii0718） | `yuzhii0718/mt7986` | `sysupgrade.bin` | `build-mt7986.yml` |
+| **锐捷 X60 / X60 Pro**（padavanonly） | `padavanonly/mt7986` | `sysupgrade.bin` | `build-x60.yml` |
+| **锐捷 X60 / X60 Pro**（yuzhii0718） | `yuzhii0718/mt7986` | `sysupgrade.bin` | `build-x60.yml` |
 | **ASUS ACRH17** | ImmortalWrt `24.10` | `sysupgrade.bin` | `build-acrh17.yml` |
 | **ZTE F7005MV3** | ZWRT（中兴 ZX279133） | `squashfs-sysupgrade.itb` | `build-f7005mv3.yml` |
 | **友华 PT1500-H10** | rtl9617c-immortalwrt（Realtek RTL9617C） | `squashfs-sysupgrade.itb` | `build-pt1500-h10.yml` |
 
-`yuzhii0718` 与 `padavanonly` 是**同一批机型的两份源码**（配置和脚本各存一份，互不影响），由 `build-mt7986.yml` 的 `source` 下拉切换。
+`yuzhii0718` 与 `padavanonly` 是**同一批机型的两份源码**（配置和脚本各存一份，互不影响），由 `build-x60.yml` 的 `source` 下拉切换。
 
 ---
 
@@ -25,7 +25,7 @@
 ```
 .
 ├── .github/workflows/
-│   ├── build-mt7986.yml          锐捷 X60 / X60 Pro（两套源码）
+│   ├── build-x60.yml          锐捷 X60 / X60 Pro（两套源码）
 │   ├── build-acrh17.yml    ASUS ACRH17
 │   ├── build-f7005mv3.yml        ZTE F7005MV3
 │   ├── build-pt1500-h10.yml      友华 PT1500-H10
@@ -64,7 +64,7 @@
 
 | Workflow | 输入 |
 |---|---|
-| `build-mt7986.yml` | `source`（padavanonly / yuzhii0718）、`branch`、`device`（X60 / X60-Pro / all）、`extra_plugins`、`scope`、`cache`、`upload_release` |
+| `build-x60.yml` | `source`（padavanonly / yuzhii0718）、`branch`、`device`（X60 / X60-Pro / all）、`extra_plugins`、`scope`、`cache`、`upload_release` |
 | `build-acrh17.yml` | `lan_ip`（1.1 / 11.1 / all）、`extra_plugins` |
 | `build-f7005mv3.yml` | `extra_plugins`、`cache`、`ccache`、`upload_release` |
 | `build-pt1500-h10.yml` | `extra_plugins`、`upload_release`、`prune_release`、`build_initramfs` |
