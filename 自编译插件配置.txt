@@ -7,6 +7,8 @@ LuCI ---> Applications ---> luci-app-ddns   #动态域名 DNS
 
 LuCI ---> Applications ---> luci-app-homeproxy #HomeProxy代理
 
+LuCI ---> Applications ---> luci-app-prism #Prism代理
+
 LuCI ---> Applications ---> luci-app-rtp2httpd  #IPTV组播转单播
 
 LuCI ---> Applications ---> luci-app-ttyd   #ttyd终端
@@ -18,6 +20,9 @@ LuCI ---> Applications ---> luci-app-wechatpush   #微信推送的插件
 LuCI ---> Applications ---> luci-app-wol   #WOL网络唤醒
 
 LuCI ---> Applications ---> luci-app-zte-iptv   #ZTE专用IPTV管理
+
+## 主题
+LuCI ---> Themes ---> luci-theme-design   #design主题
 
 ## 插件增强
 Network ---> IP Addresses and Names ---> ddns-scripts-cloudflare
