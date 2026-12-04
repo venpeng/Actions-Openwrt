@@ -121,17 +121,32 @@ if not p.exists():
 text = p.read_text(encoding='utf-8')
 changed = []
 
-# 1) bootargs 补齐 root= / rootwait / rootfstype
-m = re.search(r'(bootargs\s*=\s*")([^"]*)(")', text)
-if not m:
-    sys.exit('ERROR: %s 里找不到 bootargs' % p)
-args = m.group(2)
-need = [x for x in ('root=/dev/fit0', 'rootwait', 'rootfstype=squashfs') if x not in args]
-if need:
-    text = text[:m.start(2)] + (args + ' ' + ' '.join(need)).strip() + text[m.end(2):]
-    changed.append('bootargs += ' + ' '.join(need))
+# H01 的 DTS 是极简版：只有 model / compatible / &fxs，bootargs 与根盘节点
+# 都在共用的 rtl9617c-pt1500.dtsi 里。DTS 与 dtsi 的 / { } 会合并，同名节点
+# 以后者为准，所以在 DTS 里写一份 chosen 就能覆盖 dtsi 的 bootargs。
+if not re.search(r'bootargs\s*=', text):
+    m = re.search(r'/\s*\{[ \t]*\n', text)
+    if not m:
+        sys.exit('ERROR: %s 里找不到根节点 / { }' % p)
+    ins = ('\n\tchosen {\n'
+           '\t\t/* fitblk 驱动用 u-boot,version 当门闩；值本身不参与判断。 */\n'
+           '\t\tu-boot,version = "2025.01";\n'
+           '\t\t/* 固件必须自洽：dtsi 里的 bootargs 没有 root=，靠 bootloader 注入会挂根失败。 */\n'
+           '\t\tbootargs = "earlycon console=ttyS0,115200n8 loglevel=7 clk_ignore_unused '
+           'root=/dev/fit0 rootwait rootfstype=squashfs";\n'
+           '\t};\n')
+    text = text[:m.end()] + ins + text[m.end():]
+    changed.append('注入 chosen（bootargs + u-boot,version）')
+else:
+    # 已有 bootargs：补齐缺的 root 参数
+    m = re.search(r'(bootargs\s*=\s*")([^"]*)(")', text)
+    args = m.group(2)
+    need = [x for x in ('root=/dev/fit0', 'rootwait', 'rootfstype=squashfs') if x not in args]
+    if need:
+        text = text[:m.start(2)] + (args + ' ' + ' '.join(need)).strip() + text[m.end(2):]
+        changed.append('bootargs += ' + ' '.join(need))
 
-# 2) chosen 里插 u-boot,version（值不参与判断，存在即可）
+# chosen 里补 u-boot,version（前面注入整块时已包含，这里是幂等兜底）
 if 'u-boot,version' not in text:
     m = re.search(r'chosen\s*\{', text)
     if not m:
@@ -147,6 +162,6 @@ if changed:
 else:
     print('  DTS 自洽补丁: 已就位（幂等跳过）')
 PY
-echo "✅ H10 DTS: root=/dev/fit0 rootwait + u-boot,version 就位"
+echo "✅ H01 DTS: chosen 已覆盖（root=/dev/fit0 rootwait + u-boot,version）"
 
 echo "🎉 diy-part1.sh 完成"
