@@ -141,6 +141,10 @@ set_config CONFIG_TARGET_MULTI_PROFILE n
 #    在 MULTI_PROFILE=n 时它不参与选择，defconfig 会回落到子目标默认机型。
 set_config "CONFIG_TARGET_${CONF}_DEVICE_${DEVICE}" y
 set_config CONFIG_TARGET_PROFILE "\"DEVICE_${DEVICE}\""
+# target 选择符号：缺了这两个，defconfig 会回落到源码树里的默认 target，
+# 表现为「目标平台不是 zte/zx279133」「机型被丢弃」——2026-12-04 实测。
+set_config "CONFIG_TARGET_${BOARD}" y
+set_config "CONFIG_TARGET_${CONF}" y
 set_config CONFIG_TARGET_BOARD "\"${BOARD}\""
 set_config CONFIG_TARGET_SUBTARGET "\"${SUBTARGET}\""
 echo "✅ 机型: $DEVICE（${BOARD}/${SUBTARGET}，单机型）"
