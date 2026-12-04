@@ -125,17 +125,31 @@ changed = []
 # 都在共用的 rtl9617c-pt1500.dtsi 里。DTS 与 dtsi 的 / { } 会合并，同名节点
 # 以后者为准，所以在 DTS 里写一份 chosen 就能覆盖 dtsi 的 bootargs。
 if not re.search(r'bootargs\s*=', text):
-    m = re.search(r'/\s*\{[ \t]*\n', text)
-    if not m:
+    # DTS 规范：同一节点内属性必须写在子节点之前。若把 chosen 插在 / { 的开头，
+    # 后面的 model / compatible 就成了「子节点之后的属性」，dtc 直接报
+    # "Properties must precede subnodes"。所以定位根节点的闭合括号，插在其前。
+    i = text.find('/ {')
+    if i < 0:
         sys.exit('ERROR: %s 里找不到根节点 / { }' % p)
+    depth, close = 0, -1
+    for j in range(i, len(text)):
+        if text[j] == '{':
+            depth += 1
+        elif text[j] == '}':
+            depth -= 1
+            if depth == 0:
+                close = j
+                break
+    if close < 0:
+        sys.exit('ERROR: %s 的根节点没有闭合' % p)
     ins = ('\n\tchosen {\n'
            '\t\t/* fitblk 驱动用 u-boot,version 当门闩；值本身不参与判断。 */\n'
            '\t\tu-boot,version = "2025.01";\n'
            '\t\t/* 固件必须自洽：dtsi 里的 bootargs 没有 root=，靠 bootloader 注入会挂根失败。 */\n'
            '\t\tbootargs = "earlycon console=ttyS0,115200n8 loglevel=7 clk_ignore_unused '
            'root=/dev/fit0 rootwait rootfstype=squashfs";\n'
-           '\t};\n')
-    text = text[:m.end()] + ins + text[m.end():]
+           '\t};\n\n')
+    text = text[:close] + ins + text[close:]
     changed.append('注入 chosen（bootargs + u-boot,version）')
 else:
     # 已有 bootargs：补齐缺的 root 参数
