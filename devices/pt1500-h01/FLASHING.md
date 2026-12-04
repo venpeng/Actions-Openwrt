@@ -27,11 +27,11 @@ pub fn known_boot(digests: &PayloadDigests) -> bool {
 
 只比 BL2 + BL31。所以只要这两项与已登记机型一致，就能刷对应的 U-Boot。
 
-### 已登记的 PT1500-H10 指纹
+### 已登记的 PT1500-H01 指纹
 
 ```
-型号       PT1500-H10-CT-2P5G
-compatible youhua,pt1500-h10-ct-2p5g
+型号       PT1500-H01-CT-2P5G
+compatible youhua,pt1500-h01-ct-2p5g
 bl2        ef55fb47e7b0b2a4c6118880395feebf5c72835257369fdc3dcf2eef1f2fdbcb
 bl31       94d2b5fb6e81a0026bf6428ea55b953c0b28861d8673df02f28f8dbd1ae9642c
 bl33       61e6270d1901421b401f76bc0ebd2209c3fe6058e8d03e1b5fa3f8c9a2db7a41
@@ -50,8 +50,8 @@ chmod +x rtl9617c-migration-tools
 
 | 显示 | 含义 | 能否刷 |
 |---|---|---|
-| `PT1500-H10-CT-2P5G` | BL2/BL31/BL33 全同 | 能，就是同一块板 |
-| `boot matches: PT1500-H10…` | BL2/BL31 相同，仅 U-Boot 不同 | **能**，同平台 |
+| `PT1500-H01-CT-2P5G` | BL2/BL31/BL33 全同 | 能，就是同一块板 |
+| `boot matches: PT1500-H01…` | BL2/BL31 相同，仅 U-Boot 不同 | **能**，同平台 |
 | `unknown (BL2 xx…, BL31 yy…)` 前缀对不上 | BL2 都不同 | 不要刷 |
 
 第二、三种情况页面会给出本机 BL2/BL31 的 hash 前缀，与上面的 `ef55…` / `94d2…` 对照即可。
@@ -67,7 +67,7 @@ BL2 不同意味着 DDR 初始化参数不同，强行刷入会起不来，只�
 | 文件 | 来源 | 大小 |
 |---|---|---|
 | `rtl9617c-migration-tools` | release v0.2.0 的单个二进制 | 1.0 MB |
-| `youhua-pt1500-h10-ct-2p5g.boot.bin` | release v0.5.0 | 2.0 MB |
+| `youhua-pt1500-h01-ct-2p5g.boot.bin` | release v0.5.0 | 2.0 MB |
 | `pt1500-factory.bin` | 自己生成（第 4 步） | 64 KiB |
 | OpenWrt 固件 `.itb` | 本仓库 Release | ~45 MB |
 
@@ -125,7 +125,7 @@ chmod +x rtl9617c-migration-tools
 
 ## 3. 刷 U-Boot
 
-在 `http://<设备IP>:3333/` 页面上传 `youhua-pt1500-h10-ct-2p5g.boot.bin`。
+在 `http://<设备IP>:3333/` 页面上传 `youhua-pt1500-h01-ct-2p5g.boot.bin`。
 
 工具会读取本机 `mtd0` 的 BL2/BL31，与上传镜像的对应 payload 逐字节比对，不一致会拒绝（除非手动强制）。
 
@@ -154,7 +154,7 @@ cd rtl9617c-factory
 cargo build --release --locked
 
 ./target/release/rtl9617c-factory build \
-  --model youhua-pt1500-h10-ct-2p5g \
+  --model youhua-pt1500-h01-ct-2p5g \
   --env mtd1_env.bin \
   --env2 mtd2_env2.bin \
   -o pt1500-factory.bin
@@ -170,7 +170,7 @@ ls -l pt1500-factory.bin    # 65536
 
 ```sh
 ./target/release/rtl9617c-factory dump \
-  --model youhua-pt1500-h10-ct-2p5g \
+  --model youhua-pt1500-h01-ct-2p5g \
   --env mtd1_env.bin --env2 mtd2_env2.bin
 ```
 
@@ -193,7 +193,7 @@ MAC / SN 与机身标签不一致就不要往下走。
 
 ## 6. 写 Factory + 刷固件
 
-U-Boot 的板级布局（`board/youhua/pt1500-h10-ct/layout.c`）在 UBI 上定义了两个卷：
+U-Boot 的板级布局（`board/youhua/pt1500-h01-ct/layout.c`）在 UBI 上定义了两个卷：
 
 ```c
 { "factory", RTK_VOL_DATA,     CONFIG_RTK_FACTORY_SIZE, false },
@@ -204,7 +204,7 @@ U-Boot 的板级布局（`board/youhua/pt1500-h10-ct/layout.c`）在 UBI 上定�
 
 **6.1 导入 Factory** —— 在「Factory」页选 `pt1500-factory.bin`（65536 字节）。
 
-**6.2 刷固件** —— 上传 `immortalwrt-rtl9617c-generic-youhua_pt1500_h10_2p5g-squashfs-sysupgrade.itb`，写入 `fit` 卷。
+**6.2 刷固件** —— 上传 `immortalwrt-rtl9617c-generic-youhua_pt1500_h01_2p5g-squashfs-sysupgrade.itb`，写入 `fit` 卷。
 
 两项都成功后再重启。
 
@@ -217,7 +217,7 @@ U-Boot 的板级布局（`board/youhua/pt1500-h10-ct/layout.c`）在 UBI 上定�
 | 串口日志 | `mapped 1 uImage.FIT filesystem sub-image as /dev/fit0` |
 | 网口 | `ip -br link` 有 `lan1..lan4`、`pon0` |
 | 登录 | `192.168.1.1`，主机名 `ImmortalWrt` |
-| 型号显示 | `Youhua PT1500-H10 2.5G`（来自 DTS） |
+| 型号显示 | `Youhua PT1500-H01 2.5G`（来自 DTS） |
 | MAC | `ip link show lan1` 与机身标签一致 |
 
 MAC 一致说明 Factory 写对了。
@@ -233,7 +233,7 @@ MAC 一致说明 Factory 写对了。
 1. 上电，启动过程中连续按 `?`
 2. 按 `M` 进入菜单
 3. 按 `F`
-4. 通过 xmodem 上传 `youhua-pt1500-h10-ct-2p5g.fip.bin`
+4. 通过 xmodem 上传 `youhua-pt1500-h01-ct-2p5g.fip.bin`
 5. 等待自动重启
 6. 进 Web 恢复页上传完整的 `.boot.bin`
 
@@ -255,7 +255,7 @@ MAC 一致说明 Factory 写对了。
 
 ## 开刷前最后确认
 
-1. `:3333` 页面显示的 BL2/BL31 与 H10 指纹一致（否则别刷）
+1. `:3333` 页面显示的 BL2/BL31 与 H01 指纹一致（否则别刷）
 2. `mtd1` / `mtd2` 已经导出到电脑
 3. 网线插的是 1GE 口
 4. 有 TTL 串口线作为最后兜底

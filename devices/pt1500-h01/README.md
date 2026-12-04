@@ -1,6 +1,6 @@
-# PT1500-H10-CI
+# PT1500-H01-CI
 
-友华 **PT1500-H10**（Realtek **RTL9617C**，2.5G PON）的 OpenWrt FIT 固件云编译仓库。
+友华 **PT1500-H01**（Realtek **RTL9617C**，2.5G PON）的 OpenWrt FIT 固件云编译仓库。
 
 > **从原厂刷到 OpenWrt 的完整流程见 [FLASHING.md](FLASHING.md)**（备份 → 刷 U-Boot →
 > 生成 Factory → 刷固件），含机型指纹校验与救砖方法。
@@ -11,7 +11,7 @@
 - **上游基座**：`crysister/rtl9617c-immortalwrt` 的 `master` 最新提交（不固定 commit；
   要编上游其它分支，在 Run workflow 里填分支名）。ImmortalWrt + Linux 6.18。
 - **产物形态**：FIT ABI + squashfs + UBI，`root=/dev/fit0`（固件自洽，不依赖 bootloader 注入）
-- **单机型**：机型固定 `youhua_pt1500_h10_2p5g`，没有机型下拉。
+- **单机型**：机型固定 `youhua_pt1500_h01_2p5g`，没有机型下拉。
 
 ---
 
@@ -27,7 +27,7 @@
 | 存储 | SPI NAND + UBI；rootfs 以 FIT 子镜像挂在 `/dev/fit0` |
 | 管理口 | `lan1`..`lan4` 桥接成 `br-lan`，`pon0` 为 WAN（上游 `02_network` 已定义） |
 
-> H10 的网口命名、LED、sysupgrade 白名单**全部由上游提供**，本仓库不注入任何板级补丁。
+> H01 的网口命名、LED、sysupgrade 白名单**全部由上游提供**，本仓库不注入任何板级补丁。
 > 这正是单机型版能删掉 `board/` 与 `scripts/apply-board.sh` 的原因。
 
 ---
@@ -35,19 +35,19 @@
 ## 2. 快速开始
 
 1. Fork 本仓库（或直接用本仓库的 Actions）。
-2. 打开 **Actions → Build PT1500-H10 (rtl9617c FIT) → Run workflow**：
+2. 打开 **Actions → Build PT1500-H01 (rtl9617c FIT) → Run workflow**：
 
    | 输入 | 默认 | 说明 |
    |---|---|---|
    | `source_branch` | `master` | 上游分支。默认取 `crysister/rtl9617c-immortalwrt` 的 master 最新提交；要编其它分支就填分支名 |
-   | `upload_release` | `true` | 发布到固定 tag `pt1500-h10-2p5g` 的滚动 Release |
+   | `upload_release` | `true` | 发布到固定 tag `pt1500-h01-2p5g` 的滚动 Release |
    | `prune_release` | `true` | 发布后删除该 Release 里不属于本次产物的旧附件 |
    | `build_initramfs` | `false` | 额外构建 initramfs 恢复镜像（+约 8 分钟，救砖用） |
    | `extra_plugins` | `true` | 编译 `configs/extra-packages.config` 里的额外插件（30 项）；选 `false` 只编平台必需包，排查用 |
 
 3. 编译约 **1 小时**（命中 dl 缓存会明显更快）。产物在两处：
-   - **Release**：`pt1500-h10-2p5g`（滚动覆盖），里面的 `.itb` 是裸文件，点开直接下，不用解压
-   - **Artifacts**：`pt1500-h10-fit-youhua_pt1500_h10_2p5g`（唯一一份，GitHub 下载会打成 zip）。
+   - **Release**：`pt1500-h01-2p5g`（滚动覆盖），里面的 `.itb` 是裸文件，点开直接下，不用解压
+   - **Artifacts**：`pt1500-h01-fit-youhua_pt1500_h01_2p5g`（唯一一份，GitHub 下载会打成 zip）。
      解压后含固件 + `config-*.config`（本次实际生效的 .config）+ `build-info.txt` + `sha256sums`
 
    `config-*.config` 是 defconfig 之后、真正参与编译的配置；想复现某次构建，
@@ -57,13 +57,13 @@
 
 ## 3. 刷机
 
-**用 `immortalwrt-rtl9617c-generic-youhua_pt1500_h10_2p5g-squashfs-sysupgrade.itb`，不要用
+**用 `immortalwrt-rtl9617c-generic-youhua_pt1500_h01_2p5g-squashfs-sysupgrade.itb`，不要用
 `initramfs-recovery`**（后者跑在
 内存里，重启即失、配置不保存，只适合救砖/试启动）。
 
 ```sh
 # 路由器上（或 LuCI → 系统 → 备份/刷写固件）
-sysupgrade -n /tmp/immortalwrt-rtl9617c-generic-youhua_pt1500_h10_2p5g-squashfs-sysupgrade.itb
+sysupgrade -n /tmp/immortalwrt-rtl9617c-generic-youhua_pt1500_h01_2p5g-squashfs-sysupgrade.itb
 ```
 
 产物用上游默认文件名，不带时间戳；编译时间写在 Release 说明与 `build-info.txt` 里。
@@ -82,7 +82,7 @@ sysupgrade -n /tmp/immortalwrt-rtl9617c-generic-youhua_pt1500_h10_2p5g-squashfs-
 | `anon_mount` | 关闭 —— FIT ABI 下只允许 `fit` / `rootfs_data`，防止把残留原厂 UBIFS 卷重放日志 |
 
 默认值都是"仅在仍是出厂默认时才改"，用户动过的项不会被覆盖（`FORCE=0`，
-见 `files/etc/uci-defaults/99-pt1500-h10-fit`）。
+见 `files/etc/uci-defaults/99-pt1500-h01-fit`）。
 
 ---
 
@@ -90,11 +90,11 @@ sysupgrade -n /tmp/immortalwrt-rtl9617c-generic-youhua_pt1500_h10_2p5g-squashfs-
 
 关键设计：
 
-- **无板级注入**：上游 `image/Makefile`、DTS、`platform.sh`、`board.d` 都有 H10，
+- **无板级注入**：上游 `image/Makefile`、DTS、`platform.sh`、`board.d` 都有 H01，
   `diy-part1.sh` 只做 feeds 去环（qt5base / fwknop 两个会让 `make defconfig` 失败的递归依赖）。
 - **上游跟随 master**：Clone 只有一句 `git clone -b "$REPO_BRANCH" --single-branch --depth=1`，
   不指定 commit。每次实际用到的 commit 写进 `SOURCE_HASH` 与产物 `build-info`。
-- **两次 defconfig + 硬断言**：`diy-part2.sh` 固定选中 H10（target 是单 profile choice，一次只编一个机型），
+- **两次 defconfig + 硬断言**：`diy-part2.sh` 固定选中 H01（target 是单 profile choice，一次只编一个机型），
   再对包集合、ccache、initramfs、FIT 内核符号逐项断言，任何一条失败立即终止。
 - **失败可读**：`make -j` 失败自动回退 `make -j1 V=s`，仍失败则把最后 120 行与
   `error:` / `No space left` / `Killed` 等关键行抓成 GitHub 注解，并上传 `build.log`。
@@ -135,15 +135,15 @@ Release 是滚动语义（tag 固定），产物名固定，重编后同名附�
 ├── diy-part1.sh                    # feeds 之后、加载 .config 之前：feeds 去环（唯一的"注入"）
 ├── diy-part2.sh                    # 加载 .config 之后：默认值 + 两次 defconfig + 硬断言
 ├── configs/
-│   ├── pt-1500-h10.config           # 基础配置：只含平台必需包（机型由 diy-part2 选中）
+│   ├── pt-1500-h01.config           # 基础配置：只含平台必需包（机型由 diy-part2 选中）
 │   ├── extra-packages.config        # 额外插件清单，受 extra_plugins 开关控制
-│   └── pt-1500-h10.reference.config # menuconfig 原始导出（存档对照，不参与构建）
+│   └── pt-1500-h01.reference.config # menuconfig 原始导出（存档对照，不参与构建）
 ├── files/
-│   └── etc/uci-defaults/99-pt1500-h10-fit   # 首启兜底：时区 / NTP / anon_mount
+│   └── etc/uci-defaults/99-pt1500-h01-fit   # 首启兜底：时区 / NTP / anon_mount
 ├── scripts/
 │   ├── preflight.sh                # 编译前静态自检
 │   └── verify-fit-boot.py          # 产物 FIT 结构与 fit0 bootargs 校验
-└── .github/workflows/build-pt1500-h10.yml（仓库根）
+└── .github/workflows/build-pt1500-h01.yml（仓库根）
 ```
 
 ---
@@ -153,7 +153,7 @@ Release 是滚动语义（tag 固定），产物名固定，重编后同名附�
 1. **启动**：串口应出现 `mapped 1 uImage.FIT filesystem sub-image as /dev/fit0`，
    随后挂到 `/dev/fit0`（不是 `rootfs`）。
 2. **网口**：`ip -br link` 应看到 `lan1..lan4`、`pon0`；`lan1` 是 2.5G。
-3. **登录**：`192.168.1.1`，主机名 `ImmortalWrt`（型号显示 `Youhua PT1500-H10 2.5G`，来自 DTS）。
+3. **登录**：`192.168.1.1`，主机名 `ImmortalWrt`（型号显示 `Youhua PT1500-H01 2.5G`，来自 DTS）。
 4. **拨号**：LuCI → 网络 → 接口，PPPoE 填账号密码，确认 `pppoe-wan` 起来。
 5. **升级**：LuCI 里直接刷下一个 `sysupgrade.itb`，应能正常重启到新固件。
 
@@ -162,7 +162,7 @@ Release 是滚动语义（tag 固定），产物名固定，重编后同名附�
 ## 8. 常见问题
 
 **Q：为什么没有"无线"菜单？**
-H10 没有无线硬件（DTS 里没有 `pcie` / `wifi` 节点），固件里也不带 `wpad` / 驱动。
+H01 没有无线硬件（DTS 里没有 `pcie` / `wifi` 节点），固件里也不带 `wpad` / 驱动。
 
 **Q：为什么没有 samba / FTP？**
 这块板子没有 USB，也没有 `mmc` / `sdhci`，除 rootfs/overlay 外没有可共享的存储。
@@ -174,7 +174,7 @@ H10 没有无线硬件（DTS 里没有 `pcie` / `wifi` 节点），固件里也�
 - **要（大多数情况）** → 加进 `configs/extra-packages.config`，一行一个符号，依赖包也一起写。
   `diy-part2.sh` 在 defconfig 前按开关写入，第 7 节会逐项校验；开关打开时丢包会直接报错，
   开关关闭时残留 `=y` 也会报错。
-- **不要（平台必需，任何情况都要进固件）** → 加进 `configs/pt-1500-h10.config`，
+- **不要（平台必需，任何情况都要进固件）** → 加进 `configs/pt-1500-h01.config`，
   并在 `diy-part2.sh` 第 7 节的必需符号断言列表里补上同名符号。
 
 可开关的插件不要写进基础配置 —— `scripts/preflight.sh` 会报「清单与基础配置重叠」。
@@ -203,4 +203,4 @@ workflow 接线，不用等 CI。
 | 基座 | ImmortalWrt + Linux 6.18；feeds 含 `crysister/rtl9617c-packages` |
 | Actions 模板 | [`P3TERX/Actions-OpenWrt`](https://github.com/P3TERX/Actions-OpenWrt) |
 
-> H10 的 DTS / LED / 网口 / 升级流程都来自上游，升级上游后建议按 §7 逐项复核。
+> H01 的 DTS / LED / 网口 / 升级流程都来自上游，升级上游后建议按 §7 逐项复核。

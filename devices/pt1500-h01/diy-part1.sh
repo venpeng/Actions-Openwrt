@@ -3,10 +3,10 @@
 # diy-part1.sh —— 源码树定制（feeds 安装之后、加载 .config 之前）
 # 运行目录：OpenWrt 源码根（$BUILD_ROOT/openwrt）
 #
-# 单机型版（PT1500-H10）：上游对这块板子的支持是完整的
-#   target/linux/rtl9617c/image/Makefile  有 youhua_pt1500_h10_2p5g
-#   target/linux/rtl9617c/dts/            有 rtl9617c-pt1500-h10-2p5g.dts
-#   base-files/lib/upgrade/platform.sh    有 youhua,pt1500-h10-2p5g
+# 单机型版（PT1500-H01）：上游对这块板子的支持是完整的
+#   target/linux/rtl9617c/image/Makefile  有 youhua_pt1500_h01_2p5g
+#   target/linux/rtl9617c/dts/            有 rtl9617c-pt1500-h01-2p5g.dts
+#   base-files/lib/upgrade/platform.sh    有 youhua,pt1500-h01-2p5g
 #   base-files/etc/board.d/{01_leds,02_network} 有 H10 case
 # 所以这里不再注入任何 DTS / Device / 驱动 / 内核 patch，
 # 只处理 feeds 里两个会让 make defconfig 失败的递归依赖。
@@ -16,7 +16,7 @@ set -euo pipefail
 WRT="${WRT:-$PWD}"
 
 echo "=========================================="
-echo "diy-part1: feeds 去环（PT1500-H10 单机型，无板级注入）"
+echo "diy-part1: feeds 去环（PT1500-H01 单机型，无板级注入）"
 echo "  wrt = $WRT"
 echo "=========================================="
 
@@ -115,7 +115,7 @@ echo "feeds 去环完成：Config.in 全部保留（避免 source glob failed）
 python3 - "$WRT" <<'PY'
 import pathlib, re, sys
 
-p = pathlib.Path(sys.argv[1]) / 'target/linux/rtl9617c/dts/rtl9617c-pt1500-h10-2p5g.dts'
+p = pathlib.Path(sys.argv[1]) / 'target/linux/rtl9617c/dts/rtl9617c-pt1500-h01-2p5g.dts'
 if not p.exists():
     sys.exit('ERROR: 找不到 %s（上游 DTS 改名了？）' % p)
 text = p.read_text(encoding='utf-8')

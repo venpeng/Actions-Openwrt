@@ -1,11 +1,11 @@
 #!/bin/bash
 # ================================================================
-# preflight.sh —— PT1500-H10 静态自检（单机型版）
+# preflight.sh —— PT1500-H01 静态自检（单机型版）
 # 在仓库根目录运行；可选 env WRT=上游源码树 做第 6 节深度校验。
 # 任何 FAIL 都会让 CI 在编译前终止（workflow 的 Run static preflight 步骤）。
 # ================================================================
 set -uo pipefail
-# 本脚本位于 devices/pt1500-h10/scripts/，配置与文件都相对 devices/pt1500-h10
+# 本脚本位于 devices/pt1500-h01/scripts/，配置与文件都相对 devices/pt1500-h01
 DEV_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 REPO_ROOT="$(cd "$DEV_DIR/../.." && pwd)"
 cd "$DEV_DIR"
@@ -21,9 +21,9 @@ sec()  { echo "=== $* ==="; }
 sec "1. 项目结构完整性"
 WF=$(find "$REPO_ROOT/.github/workflows" -maxdepth 1 -name '*pt1500*.yml' 2>/dev/null | head -1)
 for f in diy-part1.sh diy-part2.sh \
-         configs/pt-1500-h10.config configs/extra-packages.config \
+         configs/pt-1500-h01.config configs/extra-packages.config \
          scripts/preflight.sh scripts/verify-fit-boot.py \
-         files/etc/uci-defaults/99-pt1500-h10-fit; do
+         files/etc/uci-defaults/99-pt1500-h01-fit; do
   [ -f "$f" ] && ok "$f" || bad "缺 $f"
 done
 [ -n "$WF" ] && ok "workflow 文件: $WF" || bad "缺 .github/workflows/*.yml"
@@ -54,7 +54,7 @@ PY
 
 # ---------------------------------------------------------------
 sec "3. 配置关键符号"
-CFG=configs/pt-1500-h10.config
+CFG=configs/pt-1500-h01.config
 EXTRA_CFG=configs/extra-packages.config
 for sym in CONFIG_TARGET_rtl9617c=y CONFIG_TARGET_ARCH_PACKAGES=\"aarch64_cortex-a53\" \
            CONFIG_PACKAGE_fitblk=y \
@@ -111,17 +111,17 @@ grep -q 'EXTRA_PLUGINS:-true' diy-part2.sh \
   && ok "diy-part2 读取 EXTRA_PLUGINS（默认 true）" || bad "diy-part2 未读取 EXTRA_PLUGINS"
 
 # diy-part2 机型固定为 H10
-grep -q '^PROFILE=youhua_pt1500_h10_2p5g$' diy-part2.sh \
-  && ok "diy-part2 机型固定为 PT1500-H10" \
-  || bad "diy-part2 未固定 PROFILE=youhua_pt1500_h10_2p5g"
+grep -q '^PROFILE=youhua_pt1500_h01_2p5g$' diy-part2.sh \
+  && ok "diy-part2 机型固定为 PT1500-H01" \
+  || bad "diy-part2 未固定 PROFILE=youhua_pt1500_h01_2p5g"
 
 # ---------------------------------------------------------------
 sec "4. workflow 结构与防回归"
 if [ -z "$WF" ]; then
   bad "没有 workflow 文件可检查"
 else
-  grep -q 'configs/pt-1500-h10.config' "$WF" \
-    && ok "引用基础配置" || bad "未引用 configs/pt-1500-h10.config"
+  grep -q 'configs/pt-1500-h01.config' "$WF" \
+    && ok "引用基础配置" || bad "未引用 configs/pt-1500-h01.config"
   grep -q 'extra_plugins:' "$WF" \
     && ok "存在 extra_plugins 开关" || bad "缺 extra_plugins 输入"
   grep -q 'EXTRA_PLUGINS' "$WF" \
@@ -140,13 +140,13 @@ else
     && ok "无 matrix（单机型）" || bad "workflow 仍有 matrix（单机型不需要）"
   ! grep -q 'target_model:' "$WF" \
     && ok "无 target_model 输入（单机型固定）" || bad "workflow 仍有 target_model 输入"
-  grep -q 'TARGET_MODEL: youhua_pt1500_h10_2p5g' "$WF" \
+  grep -q 'TARGET_MODEL: youhua_pt1500_h01_2p5g' "$WF" \
     && ok "TARGET_MODEL 固定为 H10" || bad "TARGET_MODEL 不是固定值"
   grep -q 'diy-part1.sh' "$WF" && grep -q 'diy-part2.sh' "$WF" \
     && ok "diy 两段式已接入" || bad "diy 两段式缺失"
   ! grep -q 'Verify WiFi RF tables' "$WF" \
     && ok "无射频表校验步骤（H10 无无线）" || bad "workflow 仍有射频表校验"
-  grep -q 'dl 缓存\|dl cache\|pt1500h10-dl-' "$WF" \
+  grep -q 'dl 缓存\|dl cache\|pt1500h01-dl-' "$WF" \
     && ok "dl 缓存已启用" || bad "dl 缓存缺失"
   grep -q 'verify-fit-boot.py' "$WF" \
     && ok "产物可启动性校验已接入" || bad "缺 FIT 可启动性校验"
@@ -194,23 +194,23 @@ grep -q 'CONFIG_AUTOREBUILD is not set' diy-part2.sh \
   && ok "diy-part2 关闭 AUTOREBUILD" || bad "缺 AUTOREBUILD 关闭"
 grep -q 'openwrt/.ccache' "$WF" \
   && ok "ccache 缓存路径含源码根 .ccache" || bad "ccache 缓存路径不对（rules.mk 用 TOPDIR/.ccache）"
-# 99 号脚本：board_name 必须是 H10 的真实值
-grep -q 'youhua,pt1500-h10-2p5g' files/etc/uci-defaults/99-pt1500-h10-fit \
-  && ok "99 号脚本 board_name = youhua,pt1500-h10-2p5g" \
-  || bad "99 号脚本 board_name 不对（H10 匹配不到）"
-! grep -q 'youhua,pt1570\|PT-1570\|pt-1570' files/etc/uci-defaults/99-pt1500-h10-fit \
+# 99 号脚本：board_name 必须是 H01 的真实值
+grep -q 'youhua,pt1500-h01-2p5g' files/etc/uci-defaults/99-pt1500-h01-fit \
+  && ok "99 号脚本 board_name = youhua,pt1500-h01-2p5g" \
+  || bad "99 号脚本 board_name 不对（H01 匹配不到）"
+! grep -q 'youhua,pt1570\|PT-1570\|pt-1570' files/etc/uci-defaults/99-pt1500-h01-fit \
   && ok "99 号脚本无旧机型残留" || bad "99 号脚本仍有旧机型分支"
-sh -n files/etc/uci-defaults/99-pt1500-h10-fit \
+sh -n files/etc/uci-defaults/99-pt1500-h01-fit \
   && ok "99 号脚本语法检查通过" || bad "99 号脚本语法错误"
 
 # ---------------------------------------------------------------
 sec "6. 源码树校验（可选，WRT=源码树时执行）"
 if [ -n "${WRT:-}" ] && [ -d "$WRT/target/linux/rtl9617c" ]; then
-  test -f "$WRT/target/linux/rtl9617c/dts/rtl9617c-pt1500-h10-2p5g.dts" \
-    && ok "上游有 H10 DTS" || bad "上游缺 rtl9617c-pt1500-h10-2p5g.dts"
-  grep -q 'youhua_pt1500_h10_2p5g' "$WRT/target/linux/rtl9617c/image/Makefile" \
+  test -f "$WRT/target/linux/rtl9617c/dts/rtl9617c-pt1500-h01-2p5g.dts" \
+    && ok "上游有 H01 DTS" || bad "上游缺 rtl9617c-pt1500-h01-2p5g.dts"
+  grep -q 'youhua_pt1500_h01_2p5g' "$WRT/target/linux/rtl9617c/image/Makefile" \
     && ok "上游 image/Makefile 有 H10 Device" || bad "上游 image/Makefile 缺 H10"
-  grep -q 'youhua,pt1500-h10-2p5g' \
+  grep -q 'youhua,pt1500-h01-2p5g' \
        "$WRT/target/linux/rtl9617c/base-files/lib/upgrade/platform.sh" \
     && ok "sysupgrade 白名单含 H10" || bad "platform.sh 白名单缺 H10"
   grep -q 'fit_do_upgrade' \
@@ -223,13 +223,13 @@ if [ -n "${WRT:-}" ] && [ -d "$WRT/target/linux/rtl9617c" ]; then
     && ok "MTD_ROOTFS_ROOT_DEV=y" || bad "缺 MTD_ROOTFS_ROOT_DEV"
   # diy-part1 的 DTS 自洽补丁：上游 DTS 缺 root= 与 fitblk 门闩，必须补上，
   # 否则固件刷进去挂根失败（真机验证过）。
-  DTS_H10="$WRT/target/linux/rtl9617c/dts/rtl9617c-pt1500-h10-2p5g.dts"
-  grep -q 'root=/dev/fit0' "$DTS_H10" \
+  DTS_H01="$WRT/target/linux/rtl9617c/dts/rtl9617c-pt1500-h01-2p5g.dts"
+  grep -q 'root=/dev/fit0' "$DTS_H01" \
     && ok "H10 DTS bootargs 含 root=/dev/fit0" \
     || bad "H10 DTS 缺 root=/dev/fit0（diy-part1 的 DTS 补丁没生效）"
-  grep -q 'rootwait' "$DTS_H10" \
+  grep -q 'rootwait' "$DTS_H01" \
     && ok "H10 DTS bootargs 含 rootwait" || bad "H10 DTS 缺 rootwait"
-  grep -q 'u-boot,version' "$DTS_H10" \
+  grep -q 'u-boot,version' "$DTS_H01" \
     && ok "H10 DTS 含 u-boot,version（fitblk 门闩）" \
     || bad "H10 DTS 缺 u-boot,version（fitblk 不会注册 /dev/fit0）"
   # 单机型版不注入任何东西，源码树里不该出现我们的 patch/驱动

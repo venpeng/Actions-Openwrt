@@ -3,7 +3,7 @@
 # diy-part2.sh —— 默认值定制 + 配置定型（加载 .config 之后运行）
 # 运行目录：OpenWrt 源码根（$BUILD_ROOT/openwrt）
 #
-# 单机型版（PT1500-H10）：
+# 单机型版（PT1500-H01）：
 #   * 机型固定，没有 target_model 分支
 #   * 没有 WiFi / USB / samba / vsftpd（这块板子没有这些硬件，配置里也不带）
 #   * 上游 image/Makefile 已有 H10 的 Device 定义，这里只做"选中它、关掉别的"
@@ -42,7 +42,7 @@ ASSETS="${ASSETS:-$GITHUB_WORKSPACE}"
 
 # ---- 额外插件开关 ------------------------------------------------
 # workflow 输入 extra_plugins -> 环境变量 EXTRA_PLUGINS（true/false）。
-# 清单与配置分层：configs/pt-1500-h10.config 只留平台必需包，
+# 清单与配置分层：configs/pt-1500-h01.config 只留平台必需包，
 # 可开关的插件全部放在 configs/extra-packages.config，由这里注入。
 EXTRA_PLUGINS="${EXTRA_PLUGINS:-true}"
 # 清单路径按脚本自身位置推导（不依赖 GITHUB_WORKSPACE，本地也能直接跑）
@@ -77,10 +77,10 @@ apply_extra_list() {
   done < "$file"
 }
 
-# ---- 机型：固定 PT1500-H10 --------------------------------------
+# ---- 机型：固定 PT1500-H01 --------------------------------------
 # 本仓库当前只服务这一个机型。以后要加机型，改这里的 PROFILE 与 configs/
 # 下的配置即可 —— target 是单 profile choice，一次只编一个。
-PROFILE=youhua_pt1500_h10_2p5g
+PROFILE=youhua_pt1500_h01_2p5g
 
 # 只改时区 / 时区名 / NTP。主机名、LAN IP 保持 config_generate 上游默认
 # （ImmortalWrt / 192.168.1.1），不做任何替换。
