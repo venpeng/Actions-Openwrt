@@ -90,6 +90,40 @@ else
   echo "额外插件   : 已按要求关闭"
 fi
 
+# ---- 5c) 主题：bootstrap + argon（argon 为默认），不要 design ----
+# argon 的 LUCI_DEPENDS 带 +wget-any，缺 wget-ssl 会被 defconfig 整个丢掉；
+# argon 包自带 30_luci-theme-argon，首启会把 mediaurlbase 指向 /luci-static/argon。
+for sym in luci-theme-argon luci-theme-bootstrap wget-ssl; do
+  if grep -qx "CONFIG_PACKAGE_${sym}=y" .config; then
+    echo "主题包     : ${sym} ✅"
+  else
+    echo "::error::${sym} 没进 .config（argon 依赖 wget-any，缺 wget-ssl 会被丢弃）"
+    FAIL=1
+  fi
+done
+# design 在机型 DEVICE_PACKAGES 里，靠 gen-config 从 pon-onus.mk 摘掉；
+# 直接查源码树比查 .config 更接近 rootfs 实际会装什么。
+if [ -f target/linux/zte/image/pon-onus.mk ]; then
+  if grep -q 'luci-theme-design' target/linux/zte/image/pon-onus.mk; then
+    echo "::error::pon-onus.mk 的 DEVICE_PACKAGES 里仍有 luci-theme-design"
+    echo "         DEVICE_PACKAGES 是 image 层强制的，.config 关不掉，固件里会多出 design"
+    FAIL=1
+  else
+    echo "设计主题   : 已从 DEVICE_PACKAGES 移除 ✅"
+  fi
+fi
+
+# ---- 5d) 额外插件清单与实际 .config 的一致性 ----
+if [ "$EXTRA" = "true" ]; then
+  for sym in luci-app-prism; do
+    if grep -qx "CONFIG_PACKAGE_${sym}=y" .config; then
+      echo "额外插件   : ${sym} ✅"
+    else
+      echo "::warning::${sym} 在清单里但没进 .config（源码树里没有这个包？）"
+    fi
+  done
+fi
+
 # ---- 6) 代理内核来源（homeproxy 依赖 sing-box，不是 helloworld）----
 if grep -qx 'CONFIG_PACKAGE_luci-app-homeproxy=y' .config; then
   if grep -qx 'CONFIG_PACKAGE_sing-box=y' .config; then

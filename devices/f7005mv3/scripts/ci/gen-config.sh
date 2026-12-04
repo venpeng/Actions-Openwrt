@@ -68,6 +68,21 @@ if ! echo "$TREE_DEVICES" | grep -qx "$DEVICE"; then
 fi
 
 # ---------------------------------------------------------------
+# 0) 机型 DEVICE_PACKAGES 里摘掉 luci-theme-design
+#    design 写在 target/linux/zte/image/pon-onus.mk 的 ZTE_ONU_COMMON_PACKAGES，
+#    通过 DEVICE_PACKAGES 进入镜像层。image.mk 是「追加」而不是「替换」，
+#    .config 里写 is not set 拦不住 —— 包没编却被要求装进 rootfs 会直接失败。
+#    主题统一用 bootstrap + argon（argon 自带 30_luci-theme-argon，首启即默认）。
+# ---------------------------------------------------------------
+ONU_MK="$IMAGE_MK_DIR/pon-onus.mk"
+if [ -f "$ONU_MK" ] && grep -q 'luci-theme-design' "$ONU_MK"; then
+  sed -i 's/ luci-theme-design\b//g' "$ONU_MK"
+  echo "✅ DEVICE_PACKAGES: 已移除 luci-theme-design（$(basename "$ONU_MK")）"
+else
+  echo "ℹ️  $(basename "$ONU_MK") 里没有 luci-theme-design，跳过"
+fi
+
+# ---------------------------------------------------------------
 # 写一个 Kconfig 符号：先删同名行（=值 与 is not set 两种形态）再追加
 # ---------------------------------------------------------------
 set_config() {
