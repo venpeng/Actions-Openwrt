@@ -271,6 +271,25 @@ jobs:
           find feeds/luci -path '*/root/usr/share/rpcd/ucode/*' -type f -exec chmod 0755 {} + 2>/dev/null || true
           find feeds/luci -path '*/root/usr/share/rpcd/acl.d/*.json' -type f -exec chmod 0644 {} + 2>/dev/null || true
 
+      # 可选增强：给 LuCI 状态页加 SoC 温度与 TRNG 熵源。
+      # 补丁针对的是某个时点的 luci feed，上游一更新就可能在 10_system.js /
+      # luci-mod-status-index.json 上打不上 —— 那只是首页少两行信息，
+      # 与编译和固件功能无关，所以失败只警告不中断。
+      - name: Apply optional LuCI patches
+        working-directory: ${{ env.BUILD_ROOT }}/openwrt
+        continue-on-error: true
+        run: |
+          P=./feeds/rtl9617c/apply-luci-patches.sh
+          if [ ! -f "$P" ]; then
+            echo "::notice::$P 不存在（rtl9617c feed 未安装到此路径），跳过"
+            exit 0
+          fi
+          if bash "$P"; then
+            echo "✅ LuCI 温度/熵源补丁已应用"
+          else
+            echo "::warning::LuCI 补丁未打上（上游 luci 已漂移），跳过；只影响状态页的温度与熵源显示"
+          fi
+
       - name: Run diy-part1.sh (feeds 去环)
         working-directory: ${{ env.BUILD_ROOT }}/openwrt
         env:
