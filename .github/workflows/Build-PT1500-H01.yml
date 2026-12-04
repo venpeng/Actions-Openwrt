@@ -1,4 +1,4 @@
-name: Build PT1500-H10 (rtl9617c FIT)
+name: Build YouHua PT1500-H01
 
 # ================================================================
 # P3TERX/AN758X 模板风格的极简云编译：
@@ -51,7 +51,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: pt1500-h10-${{ github.ref }}
+  group: pt1500-h01-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -62,8 +62,8 @@ env:
   # 上游分支：默认 master（取最新提交），表单里可改成上游其它分支
   REPO_BRANCH: ${{ github.event.inputs.source_branch || 'master' }}
   # 每次实际用到的 commit 会写进 SOURCE_HASH / build-info，便于事后追溯。
-  # 单机型：固定 PT1500-H10（diy-part2 / 产物命名 / Release 全用它）
-  TARGET_MODEL: youhua_pt1500_h10_2p5g
+  # 单机型：固定 PT1500-H01（diy-part2 / 产物命名 / Release 全用它）
+  TARGET_MODEL: youhua_pt1500_h01_2p5g
   # 注意：必须用 inputs.*（布尔上下文）。github.event.inputs.* 是字符串，
   # 字符串 'true' == true 在 GitHub 表达式里按数值比较（'true'->NaN）恒为 false，
   # 曾导致 Release 步骤永远被 skip。
@@ -87,7 +87,7 @@ env:
 
 jobs:
   build:
-    name: FIT / rtl9617c / PT1500-H10
+    name: FIT / rtl9617c / PT1500-H01
     runs-on: ubuntu-24.04
     timeout-minutes: 480
 
@@ -189,7 +189,7 @@ jobs:
           echo "week=$(date +%Y%W)" >> "$GITHUB_OUTPUT"
           # 配置指纹：基础配置 + 额外插件清单 + diy 脚本 + 校验脚本任一变化都要换 key
           # （reference.config 只是存档，不参与构建，不进指纹）
-          fp=$( { cat configs/pt-1500-h10.config configs/extra-packages.config; sha256sum diy-part1.sh diy-part2.sh scripts/*; } \
+          fp=$( { cat configs/pt-1500-h01.config configs/extra-packages.config; sha256sum diy-part1.sh diy-part2.sh scripts/*; } \
                 | sha256sum | cut -c1-12 )
           echo "cfg=$fp" >> "$GITHUB_OUTPUT"
           echo "cache cfg=$fp source=$SOURCE_HASH week=$(date +%Y%W)"
@@ -199,11 +199,11 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ env.BUILD_ROOT }}/openwrt/dl
-          # 命名空间统一为 pt1500h10-。restore-keys 里保留旧的 pt1570-r10- 前缀，
+          # 命名空间统一为 pt1500h01-。restore-keys 里保留旧的 pt1570-r10- 前缀，
           # 改名不会让已有 dl 缓存失效：首次仍命中旧条目，之后按新前缀写新的。
-          key: pt1500h10-dl-${{ steps.resolve.outputs.week }}
+          key: pt1500h01-dl-${{ steps.resolve.outputs.week }}
           restore-keys: |
-            pt1500h10-dl-
+            pt1500h01-dl-
             pt1570-r10-dl-
 
       # 工具链 + host 工具：这两块是"每次都要重来"的固定开销，
@@ -217,9 +217,9 @@ jobs:
             ${{ env.BUILD_ROOT }}/openwrt/staging_dir/host
             ${{ env.BUILD_ROOT }}/openwrt/staging_dir/toolchain-*
             ${{ env.BUILD_ROOT }}/openwrt/build_dir/toolchain-*
-          key: pt1500h10-tc-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
+          key: pt1500h01-tc-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
           restore-keys: |
-            pt1500h10-tc-${{ env.SOURCE_HASH }}-
+            pt1500h01-tc-${{ env.SOURCE_HASH }}-
             pt1570-tc-${{ env.SOURCE_HASH }}-
 
       # ccache：内容寻址，配置只改 rootfs 时命中率极高（kernel / wpad / luci 都命中）
@@ -232,9 +232,9 @@ jobs:
             ${{ env.BUILD_ROOT }}/openwrt/.ccache
             ${{ env.BUILD_ROOT }}/openwrt/staging_dir/ccache
             ~/.ccache
-          key: pt1500h10-ccache-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
+          key: pt1500h01-ccache-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
           restore-keys: |
-            pt1500h10-ccache-${{ env.SOURCE_HASH }}-
+            pt1500h01-ccache-${{ env.SOURCE_HASH }}-
             pt1570-ccache-${{ env.SOURCE_HASH }}-
 
       # feeds：整目录缓存，命中后 feeds update 只做增量 pull（几十秒）
@@ -244,9 +244,9 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ env.BUILD_ROOT }}/openwrt/feeds
-          key: pt1500h10-feeds-${{ env.SOURCE_HASH }}
+          key: pt1500h01-feeds-${{ env.SOURCE_HASH }}
           restore-keys: |
-            pt1500h10-feeds-
+            pt1500h01-feeds-
             pt1570-feeds-
 
       # =========================================================
@@ -271,6 +271,25 @@ jobs:
           find feeds/luci -path '*/root/usr/share/rpcd/ucode/*' -type f -exec chmod 0755 {} + 2>/dev/null || true
           find feeds/luci -path '*/root/usr/share/rpcd/acl.d/*.json' -type f -exec chmod 0644 {} + 2>/dev/null || true
 
+      # 可选增强：给 LuCI 状态页加 SoC 温度与 TRNG 熵源。
+      # 补丁针对的是某个时点的 luci feed，上游一更新就可能在 10_system.js /
+      # luci-mod-status-index.json 上打不上 —— 那只是首页少两行信息，
+      # 与编译和固件功能无关，所以失败只警告不中断。
+      - name: Apply optional LuCI patches
+        working-directory: ${{ env.BUILD_ROOT }}/openwrt
+        continue-on-error: true
+        run: |
+          P=./feeds/rtl9617c/apply-luci-patches.sh
+          if [ ! -f "$P" ]; then
+            echo "::notice::$P 不存在（rtl9617c feed 未安装到此路径），跳过"
+            exit 0
+          fi
+          if bash "$P"; then
+            echo "✅ LuCI 温度/熵源补丁已应用"
+          else
+            echo "::warning::LuCI 补丁未打上（上游 luci 已漂移），跳过；只影响状态页的温度与熵源显示"
+          fi
+
       - name: Run diy-part1.sh (feeds 去环)
         working-directory: ${{ env.BUILD_ROOT }}/openwrt
         env:
@@ -284,7 +303,7 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ env.BUILD_ROOT }}/openwrt/feeds
-          key: pt1500h10-feeds-${{ env.SOURCE_HASH }}
+          key: pt1500h01-feeds-${{ env.SOURCE_HASH }}
 
       - name: Apply custom rootfs files
         run: |
@@ -308,7 +327,7 @@ jobs:
           rm -f .config
           # 基础配置只含平台必需包；可开关的插件由 diy-part2.sh 按 EXTRA_PLUGINS
           # 从 configs/extra-packages.config 注入（真源是这个清单，不是本文件）。
-          cat "$GITHUB_WORKSPACE/configs/pt-1500-h10.config" >> .config
+          cat "$GITHUB_WORKSPACE/configs/pt-1500-h01.config" >> .config
           bash "$GITHUB_WORKSPACE/diy-part2.sh"
 
       - name: Run static preflight
@@ -369,7 +388,7 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ env.BUILD_ROOT }}/openwrt/dl
-          key: pt1500h10-dl-${{ steps.resolve.outputs.week }}
+          key: pt1500h01-dl-${{ steps.resolve.outputs.week }}
 
       # 工具链/ccache 只在"没命中"时上传：命中过就不必再压一遍（cache 不可覆盖）
       - name: Save toolchain & host tools cache
@@ -381,7 +400,7 @@ jobs:
             ${{ env.BUILD_ROOT }}/openwrt/staging_dir/host
             ${{ env.BUILD_ROOT }}/openwrt/staging_dir/toolchain-*
             ${{ env.BUILD_ROOT }}/openwrt/build_dir/toolchain-*
-          key: pt1500h10-tc-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
+          key: pt1500h01-tc-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
 
       - name: Save ccache
         if: steps.compile.outputs.status == 'success' && steps.ccache_restore.outputs.cache-hit != 'true'
@@ -392,7 +411,7 @@ jobs:
             ${{ env.BUILD_ROOT }}/openwrt/.ccache
             ${{ env.BUILD_ROOT }}/openwrt/staging_dir/ccache
             ~/.ccache
-          key: pt1500h10-ccache-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
+          key: pt1500h01-ccache-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
 
       # =========================================================
       # 6. 产物校验：files/ 逐文件比对 rootfs + sysupgrade 可启动性
@@ -528,7 +547,7 @@ jobs:
         if: steps.organize.outputs.status == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: pt1500-h10-fit-${{ env.TARGET_MODEL }}
+          name: pt1500-h01-fit-${{ env.TARGET_MODEL }}
           path: ${{ env.FIRMWARE }}
           retention-days: 30
 
@@ -541,7 +560,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: pt1500-h10-build-log
+          name: pt1500-h01-build-log
           path: build.log
           retention-days: 14
 
@@ -553,7 +572,7 @@ jobs:
             echo "::warning::固件目录为空，跳过 Release"; exit 0
           fi
           # 固定 tag（滚动覆盖）：去掉厂商前缀、下划线转连字符
-          # youhua_pt1500_h10_2p5g -> pt1500-h10-2p5g
+          # youhua_pt1500_h01_2p5g -> pt1500-h01-2p5g
           RELEASE_TAG="${TARGET_MODEL#*_}"
           RELEASE_TAG="${RELEASE_TAG//_/-}"
           {
