@@ -9,7 +9,7 @@
 #
 # 下拉还剩四件事：
 #   1. 上游源码分支（openwrt-24.10-6.6 等）
-#   2. 机型（X60 / X60 Pro，或 all = devices/<源码>/config/devices.txt 里列出的全部机型）
+#   2. 机型（X60 / X60 Pro，单机型，一次只出一台固件）
 #   3. 是否编译额外插件（清单：devices/<源码>/config/extra-packages.config）
 #   4. 构建范围 / 缓存开关 / 是否发 Release
 #
@@ -43,14 +43,13 @@ on:
         default: openwrt-24.10-6.6
         type: string
       device:
-        description: '机型：X60，X60-Pro，all'
+        description: '机型：X60 / X60-Pro'
         required: true
         default: ruijie_rg-x60-new-expand
         type: choice
         options:
           - ruijie_rg-x60-new-expand
           - ruijie_rg-x60-pro-107m
-          - all
       extra_plugins:
         description: '编译额外插件'
         required: true

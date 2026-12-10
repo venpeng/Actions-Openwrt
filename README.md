@@ -40,7 +40,7 @@
     ├── yuzhii0718/
     │   ├── config/base.config           基础配置（不含机型/插件符号）
     │   ├── config/extra-packages.config 额外插件清单
-    │   ├── config/devices.txt           机型清单（all 时全编）
+    │   ├── config/devices.txt           机型清单（本源码支持的设备）
     │   └── scripts/ci/*.sh              生成 / 校验 / 缓存脚本
     ├── padavanonly/                     同上，配置独立一份
     ├── acrh17/
@@ -68,8 +68,8 @@
 
 | Workflow | 输入 |
 |---|---|
-| `build-x60.yml` | `source`（padavanonly / yuzhii0718）、`branch`、`device`（X60 / X60-Pro / all）、`extra_plugins`、`scope`、`cache`、`upload_release` |
-| `build-acrh17.yml` | `lan_ip`（1.1 / 11.1 / all）、`extra_plugins` |
+| `build-x60.yml` | `source`（padavanonly / yuzhii0718）、`branch`、`device`（X60 / X60-Pro）、`extra_plugins`、`scope`、`cache`、`upload_release` |
+| `build-acrh17.yml` | `extra_plugins`、`upload_release` |
 | `build-f7005mv3.yml` | `extra_plugins`、`cache`、`ccache`、`upload_release` |
 | `build-pt1500-h10.yml` | `extra_plugins`、`upload_release`、`prune_release`、`build_initramfs` |
 | `cache-clean.yml` | `mode`（list / rollover / prefix / all）、`prefix` |

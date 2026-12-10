@@ -25,7 +25,7 @@
 | 输入 | 取值 | 说明 |
 | --- | --- | --- |
 | `branch` | 默认 `openwrt-24.10-6.6` | **上游**源码分支，不是本仓库分支；填错会在第一步报错并列出可用分支 |
-| `device` | 2 个机型 / `all` | `all` = `config/devices.txt` 里列出的机型一起编（当前就是这两台） |
+| `device` | 2 个机型 | X60 或 X60-Pro，单机型，一次只出一台固件 |
 | `extra_plugins` | `true` / `false` | 额外插件开关，清单在 `config/extra-packages.config` |
 | `scope` | `firmware` / `toolchain-only` | `toolchain-only` 只编工具链并写缓存，用于首次预热 |
 | `cache` | `enable` / `disable` | `disable` = 不读不写缓存，冷编译排障用 |
@@ -62,7 +62,7 @@ git push origin padavanonly:yuzhii0718    # 一条命令同步另一个分支
 config/
   base/padavanonly.config      基础 .config（不含机型符号、不含额外插件）
   base/yuzhii0718.config       同上，对应二开源码
-  devices.txt                  all 要编的机型清单
+  devices.txt                  本源码支持的机型清单
   extra-packages.config        额外插件清单（改这里就能加/减插件）
 scripts/ci/
   gen-config.sh           基础配置 + 机型 + 插件 → .config
@@ -80,15 +80,12 @@ scripts/ci/
 编译前由 `gen-config.sh` 按下拉重新追加：
 
 - 单机型：`CONFIG_TARGET_mediatek_filogic_DEVICE_<机型>=y` + `CONFIG_TARGET_PROFILE="DEVICE_<机型>"`
-- `all`：`CONFIG_TARGET_MULTI_PROFILE=y` + `CONFIG_TARGET_PER_DEVICE_ROOTFS=y`
-  + 每个机型一行 `CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_<机型>=y`
 
-`all` 编哪些机型由 `config/devices.txt` 决定（当前两台）。清单里的机型会先对着
-源码树的 `target/linux/mediatek/image/*.mk` 校验一遍，对不上直接报错 ——
-多机型模式里不存在的符号会被静默跳过，那个机型的固件就等于没编。
+下拉只放两个常用布局（X60 / X60-Pro），一次编一台。要编别的布局
+（`-stock` / `-ubootmod` / `-ubi` 等），把机型加进 workflow 的 `device` options。
 
-下拉只放了最常用的两个布局。要编别的布局（`-stock` / `-ubootmod` / `-ubi` 等），
-把它加到 `config/devices.txt` 再选 `all`，或者临时加进 workflow 的 `device` options。
+脚本层面仍保留 `all` 分支（`MULTI_PROFILE` + `PER_DEVICE_ROOTFS`，机型取自
+`config/devices.txt`），但下拉不再暴露，需要时在 `repository_dispatch` 里手动传。
 
 ### 2. 工具链缓存（参考 Actions-OpenWrt-AN758X / OpenWRT-CI）
 
@@ -125,7 +122,7 @@ ttyd / upnp / wechatpush / wol，以及它们的直接依赖。
 
 **加/减插件** → 改 `config/extra-packages.config`
 
-**加机型**（别的分区布局）→ 改 `config/devices.txt`，选 `all` 时就会一起编
+**加机型**（别的分区布局）→ 加进 workflow 的 `device` options，再补一条配置
 
 **改固件默认值**（IP、主机名、SSID、打补丁）→ 改 `scripts/ci/diy-part2.sh`
 （必须在 defconfig 之前写 `.config`，否则会被重新展开剔除）
@@ -141,12 +138,12 @@ ttyd / upnp / wechatpush / wol，以及它们的直接依赖。
 
 | 现象 | 原因 / 处理 |
 | --- | --- |
-| `机型 X 不在当前源码树里` | 手填了源码树里没有的机型；`all` 则是 `config/devices.txt` 里某个机型该源码没有（`-ubi` 只有 `yuzhii0718` 有） |
+| `机型 X 不在当前源码树里` | 手填了源码树里没有的机型（`-ubi` 布局只有 `yuzhii0718` 源码才有） |
 | `defconfig 后被丢弃`（verify 步骤硬失败） | 同上；这个检查就是为了不让你拿到「别的机器的固件」 |
 | 工具链编译报错、之前又能过 | 上游 bump 了 gcc/binutils，旧缓存不匹配：先用 `cache=disable` 冷编一次，再回 `enable` |
 | 缓存写不进去（`Cache size exceeded`） | 跑一次 `Cache Clean`，或把前缀填 `mt7986-` 全清后重跑 |
 | `make download` 连续 3 次失败 | 上游包地址挂了或被限流，日志里搜 `failed to download`；重跑通常能过 |
-| 编译在 300 分钟超时 | `all` 多机型 + 冷编译的正常边界；先 `toolchain-only` 预热，或拆成单机型编 |
+| 编译在 300 分钟超时 | 冷编译的正常边界；先跑 `toolchain-only` 预热工具链 |
 
 ## 历史
 
