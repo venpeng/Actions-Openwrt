@@ -2,13 +2,9 @@
 # Build ImmortalWrt ACRH17
 #
 # 本分支只编 ACRH17（asus_rt-ac42u，ipq40xx/generic）一台机器。
-# 原来 main 上是两个 workflow，差别只有 LAN 网段（1.1 / 11.1），
-# 现在合并成一个，网段放下拉框选。
+# LAN 网段保持上游默认的 192.168.1.1，不再提供额外网段选项。
 #
 # 下拉：
-#   lan_ip          1.1  = 192.168.1.1（固件默认，等同于不改）
-#                   11.1 = 192.168.11.1
-#                   all  = 两个网段各编一份（matrix 展开成两个并行 job）
 #   extra_plugins   true = devices/acrh17/config/extra-packages.config 里的插件全部编进去
 #                   false = 那些插件全部置为 not set
 #   upload_release  是否发 Release
@@ -19,11 +15,9 @@
 #   devices/acrh17/scripts/ci/gen-config.sh     基础配置 + 机型 + 插件 → openwrt/.config
 #   devices/acrh17/scripts/ci/verify-config.sh  defconfig 后校验机型/插件是否真的生效
 #   devices/acrh17/diysh/acrh17/diy-part1.sh    feeds 更新前
-#   devices/acrh17/diysh/acrh17/diy-part2.sh    feeds 更新后，按 LAN_IP 改网关与 ssid
+#   devices/acrh17/diysh/acrh17/diy-part2.sh    feeds 更新后，改 WiFi SSID
 #
-# 注意：基础配置里 CONFIG_TARGET_PREINIT_IP 仍是 192.168.1.1，
-#       那是镜像预初始化阶段的地址，只在首启未配置时短暂生效，
-#       选 11.1 也不影响正常使用，所以不动它。
+# 基础配置里 CONFIG_TARGET_PREINIT_IP 也是 192.168.1.1，与默认网关一致。
 # =============================================================
 
 name: Build ASUS ACRH17
@@ -32,15 +26,6 @@ on:
   repository_dispatch:
   workflow_dispatch:
     inputs:
-      lan_ip:
-        description: 'LAN 网段：1.1 / 11.1 各编一份；all = 两个一起编（并行两个 job）'
-        required: true
-        default: '1.1'
-        type: choice
-        options:
-          - '1.1'
-          - '11.1'
-          - all
       extra_plugins:
         description: '编译额外插件（清单：devices/acrh17/config/extra-packages.config）'
         required: true
@@ -70,26 +55,10 @@ env:
   EXTRA_PLUGINS: ${{ inputs.extra_plugins || 'true' }}
   UPLOAD_RELEASE: ${{ inputs.upload_release || 'true' }}
   TZ: Asia/Shanghai
-  # LAN_IP 不在这里：它由下面 jobs.build.strategy.matrix 展开，见 jobs.build.env
 
 jobs:
   build:
     runs-on: ubuntu-22.04
-
-    # lan_ip = all 时展开成两个 job 并行（1.1 / 11.1 各一份固件）。
-    # 为什么不用「一个 job 编两轮」：网关地址写在 base-files 的 config_generate 里，
-    # 改完必须重做 rootfs 才会进固件，靠 make 增量重编依赖不好掌控（files/ 目录
-    # 的 mtime 不一定变），编出来的第二份固件有可能还是旧地址。两个 job 各走一遍
-    # 完整流程，行为和单独编一个网段完全一致，也不怕互相污染。
-    # fail-fast: false —— 一个网段失败不该把另一个也取消掉。
-    strategy:
-      fail-fast: false
-      matrix:
-        # all → ["1.1","11.1"]；单个 → ["1.1"] 或 ["11.1"]
-        # repository_dispatch 触发时没有 inputs，|| 兜底成 1.1
-        lan_ip: ${{ fromJSON(inputs.lan_ip == 'all' && '["1.1","11.1"]' || format('["{0}"]', inputs.lan_ip || '1.1')) }}
-    env:
-      LAN_IP: ${{ matrix.lan_ip }}
 
     steps:
       - name: Checkout
@@ -147,8 +116,7 @@ jobs:
           [ -e files ] && mv files openwrt/files
           chmod +x $DIY_P2_SH
           cd openwrt
-          # LAN_IP 由 job env（matrix 展开）传入，脚本里读它改网关
-          LAN_IP="$LAN_IP" $GITHUB_WORKSPACE/$DIY_P2_SH
+          $GITHUB_WORKSPACE/$DIY_P2_SH
 
       # 唯一一次 defconfig：之后不再调用，避免写死的配置被重新展开剔除
       - name: Defconfig & verify
@@ -185,7 +153,7 @@ jobs:
         uses: actions/upload-artifact@main
         if: steps.compile.outputs.status == 'success' && env.UPLOAD_BIN_DIR == 'true'
         with:
-          name: OpenWrt_bin${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}_${{ env.LAN_IP }}
+          name: OpenWrt_bin${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
           path: openwrt/bin
 
       - name: Organize files
@@ -198,7 +166,7 @@ jobs:
           # 展开后的 .config：defconfig 之后、真正驱动本次编译的那份。
           # bin/targets 里本来也有 config.buildinfo，但那个名字认不出是哪个
           # 网段编的（all 时同一次提交有两份固件），所以单独改名存一份。
-          CFG_NAME="config-acrh17-${LAN_IP}-$(date +%Y%m%d).config"
+          CFG_NAME="config-acrh17-$(date +%Y%m%d).config"
           cp -f "$GITHUB_WORKSPACE/openwrt/.config" "$CFG_NAME"
           echo "已附带配置: $CFG_NAME（$(wc -l < "$CFG_NAME") 行）"
 
@@ -207,7 +175,7 @@ jobs:
             echo "分支      : ${REPO_BRANCH}"
             echo "提交      : ${COMMIT}"
             echo "机型      : asus_rt-ac42u"
-            echo "LAN 网段  : 192.168.${LAN_IP}"
+            echo "LAN 网段  : 192.168.1.1（上游默认）"
             echo "额外插件  : ${EXTRA_PLUGINS}"
             echo "构建时间  : $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')"
             echo "内核      : $(grep -m1 '^CONFIG_LINUX_' "$GITHUB_WORKSPACE/openwrt/.config" | sed 's/^CONFIG_LINUX_//; s/=y$//; s/_/./g')"
@@ -223,14 +191,14 @@ jobs:
         uses: actions/upload-artifact@main
         if: steps.organize.outputs.status == 'success' && !cancelled()
         with:
-          name: OpenWrt_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}_${{ env.LAN_IP }}
+          name: OpenWrt_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
           path: ${{ env.FIRMWARE }}
 
       - name: Generate release tag
         id: tag
         if: env.UPLOAD_RELEASE == 'true' && !cancelled()
         run: |
-          echo "release_tag=$(date +"%Y.%m.%d_%H%M")${{ env.DEVICE_NAME }}_${{ env.LAN_IP }}" >> $GITHUB_OUTPUT
+          echo "release_tag=$(date +"%Y.%m.%d_%H%M")${{ env.DEVICE_NAME }}" >> $GITHUB_OUTPUT
           touch release.txt
           echo "status=success" >> $GITHUB_OUTPUT
 
