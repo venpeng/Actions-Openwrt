@@ -9,6 +9,10 @@
 基于 P3TERX `Actions-OpenWrt` 模板重构，源码指向 [pbs05/ponwrt](https://github.com/pbs05/ponwrt)（默认分支 `master`）。
 产出 AN7581 / AN7583 PON 光猫的 OpenWrt 固件，带机型选择、磁盘释放和滚动构建缓存。
 
+> **上游参考仓库**：[qwe-qaq/Actions-OpenWrt-AN758X](https://github.com/qwe-qaq/Actions-OpenWrt-AN758X)
+> —— 本 workflow 的结构、缓存策略与 AN758x 板级适配参考该仓库；本机用的是
+> `profile=nokia_xg-040g-md-ubi`（Nokia XG-040G-MD，XG-PON ONU）。
+
 ## 快速开始
 
 免费 runner 单次上限 6 小时（job 350 分钟），首次全量编译（工具链 + 内核 + 全包）大概率超时，按这个顺序跑：
