@@ -2,7 +2,7 @@
 
 一条 GitHub Actions 流水线，编 **ZTE ZXHN F7005MV3**（`zte/zx279133`，内核 7.3）。
 
-- 源码：`https://github.com/fxfall/ZWRT`，分支 `master`
+- 源码：`https://github.com/fxfall/ZWRT`，默认分支 `next`（v4.0 开发线；`master` 为稳定线，可在 Run workflow 里切）
 - 机型：`zte_f7005mv3`（XG-PON ONU，NAND + UBI）
 - 代理：**homeproxy + sing-box**
 - 额外插件：见 `config/extra-packages.config`
@@ -27,10 +27,10 @@
 
 | 机制 | 说明 |
 | --- | --- |
-| key | `<源站>-<分支>-<SoC>-<上游提交号>`，如 `zwrt-master-zx279133-<sha>` |
-| restore-keys | `zwrt-master-zx279133-`，提交号变了也能命中上一代（前缀回退） |
+| key | `<源站>-<分支>-<SoC>-<上游提交号>`，如 `zwrt-next-zx279133-<sha>` |
+| restore-keys | `zwrt-next-zx279133-`，提交号变了也能命中上一代（前缀回退） |
 | 缓存内容 | `staging_dir/host*`（host + hostpkg，go 在这）、`staging_dir/tool*`（交叉编译器）、`.ccache` |
-| dl 缓存 | 单独一条 `zwrt-dl-master-<年周号>`，只按周滚动，构建失败也会保存 |
+| dl 缓存 | 单独一条 `zwrt-dl-<分支>-<年周号>`（如 `zwrt-dl-next-202650`），只按周滚动，构建失败也会保存 |
 | build_dir 戳 | 只把 `.prepared/.configured/.built` 这些**空文件戳**冻进 `staging_dir/host/.builddir-stamps`，不冻内容（build_dir 有 13~14 GB） |
 | 恢复后处理 | `cache.sh prepare`：还原戳 → 刷新非 target 的 stamp → 写 `tmp/.build` → 清 tools/toolchain 的 compile 戳（非精确命中时） |
 | 7 天回收兜底 | 同一份缓存打包存到 Release `cache-backup`，`cache-clean.yml` 维护 |
@@ -72,6 +72,8 @@ scripts/ci/cache.sh               缓存助手：key/prepare/freeze/rollover/pac
 
 - **换 ZTE 机型**：`config/base/zte.config` 重新 menuconfig 导出覆盖；workflow 里改
   `DEVICE`（如 `zte_g7615`），前缀里 SoC 不变，缓存继续复用。
+- **换分支**：Run workflow 里改 `source_branch`（默认 `next`，仓库默认分支；`master` 是稳定线）。
+  缓存 key 带分支名，切分支会换一套缓存 —— 第一次是冷编译。
 - **换源码**：改 workflow 的 `REPO_URL` / `REPO_BRANCH`；缓存前缀跟着 `<源站>-<分支>` 变，
   不会串味。
 - **加插件**：只改 `config/extra-packages.config`，一行一条；依赖也写上，

@@ -17,6 +17,11 @@ on:
   repository_dispatch:
   workflow_dispatch:
     inputs:
+      source_branch:
+        description: '上游分支（默认 next —— 仓库默认分支、ZWRT v4.0 开发线；master 是稳定线）'
+        required: false
+        default: 'next'
+        type: string
       extra_plugins:
         description: '编译额外插件（清单：devices/f7005mv3/config/extra-packages.config）'
         required: true
@@ -53,7 +58,9 @@ on:
 env:
   SOURCE: zwrt
   REPO_URL: https://github.com/fxfall/ZWRT
-  REPO_BRANCH: master
+  # 原来写死 master，但仓库默认分支和 v4.0 开发线都是 next，
+  # 写死会让你 push 到 next 后 CI 仍拉旧 master（cache key 也带上分支名）。
+  REPO_BRANCH: ${{ inputs.source_branch || 'next' }}
   SOC: zx279133
   BOARD: zte
   SUBTARGET: zx279133
