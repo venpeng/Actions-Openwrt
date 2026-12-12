@@ -17,8 +17,8 @@ name: Build PonWrt (Airoha AN758x PON)
 env:
   BUILD_ROOT: /workdir
   SOURCE: ${{ github.event.inputs.source || 'pbs05/ponwrt' }}
-  # 源码仓库固定为上游 pbs05/ponwrt（原 fork 选项已移除）
-  REPO_URL: https://github.com/pbs05/ponwrt
+  # 默认上游 pbs05/ponwrt；选 qwe-qaq/ponwrt 时走 fork（多 AN4475-G2 / wifi7 板级）
+  REPO_URL: ${{ github.event.inputs.source == 'qwe-qaq/ponwrt' && 'https://github.com/qwe-qaq/ponwrt' || 'https://github.com/pbs05/ponwrt' }}
   FEEDS_CONF: ''
   DIY_P1_SH: devices/ponwrt/diy-part1.sh
   DIY_P2_SH: devices/ponwrt/diy-part2.sh
@@ -55,12 +55,13 @@ on:
   workflow_dispatch:
     inputs:
       source:
-        description: '编译源码仓库（固定 pbs05/ponwrt）'
+        description: '编译源码仓库（pbs05 上游主线 / qwe-qaq fork：多 AN4475-G2 与 wifi7 板级）'
         required: true
         default: 'pbs05/ponwrt'
         type: choice
         options:
           - pbs05/ponwrt
+          - qwe-qaq/ponwrt
       branch:
         description: 'ponwrt 源码分支（AN4475-G2 用 vendor Wi-Fi 7 驱动时填 wifi7-an4475，并选 source=fork；master 走 mt76 路线）'
         required: true
@@ -222,10 +223,9 @@ jobs:
           # 用「年+周」做缓存版本号：用 run_id 会每轮存一份新副本，刷爆 10GB 配额
           echo "week=$(date +%Y%W)" >> "$GITHUB_OUTPUT"
 
-          # AN4475-G2 的板级支持只合入了 qwe-qaq/ponwrt；本 workflow 已固定上游
-          # pbs05/ponwrt（fork 选项 2026-12-12 移除），该 profile 暂时编不过。
-          if [ "$PROFILE" = "fiberhome_an4475-g2" ] && [ "${SOURCE}" != "fork" ]; then
-            echo "::warning::AN4475-G2 的板级支持只在上游 fork qwe-qaq/ponwrt，pbs05/ponwrt 尚无该 profile；选这个机型会失败（其它机型不受影响）"
+          # AN4475-G2 的板级支持只合入了 qwe-qaq/ponwrt；选 pbs05/ponwrt 时没有该 profile。
+          if [ "$PROFILE" = "fiberhome_an4475-g2" ] && [ "${SOURCE}" != "qwe-qaq/ponwrt" ]; then
+            echo "::warning::AN4475-G2 的板级支持只在 qwe-qaq/ponwrt，当前 source=${SOURCE} 尚无该 profile；请把 source 选为 qwe-qaq/ponwrt"
           fi
 
           if [ "$PROFILE" != "all" ]; then

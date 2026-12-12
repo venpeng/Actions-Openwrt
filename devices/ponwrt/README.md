@@ -29,8 +29,8 @@
 
 | 输入 | 取值 | 说明 |
 |---|---|---|
-| `source` | `pbs05/ponwrt`（固定） | 源码仓库固定为上游 `pbs05/ponwrt`；原 `fork`（`qwe-qaq/ponwrt`）选项已于 2026-12-12 移除 |
-| `branch` | 默认 `master` | 分支进缓存 key 前缀，预热与主流程必须一致。`wifi7-an4475` 只存在于 fork，本仓库已不提供该选项 |
+| `source` | `pbs05/ponwrt`（默认）/ `qwe-qaq/ponwrt` | 上游主线 / fork（多 AN4475-G2 与 `wifi7-an4475` 板级）。**必须和缓存预热时选的一致**，否则前缀对不上 |
+| `branch` | 默认 `master` | 分支进缓存 key 前缀，预热与主流程必须一致。选 `qwe-qaq/ponwrt` 时该 fork 的默认分支是 `main`；`wifi7-an4475` 只在 fork 上有 |
 | `soc` | `an7581` / `an7583` | |
 | `profile` | 见下方机型表，`all` = 全机型 | 写错会在 `Validate configuration` 直接报错退出，不会静默全编 |
 | `scope` | `firmware` / `toolchain-only` | 后者只建工具链缓存，不出固件、不发 Release |
@@ -58,7 +58,7 @@
 
 ※ `h3c_hm2004-du` 额外依赖私有仓库 `openwrt-fttr`（FTTR 驱动 / 控制端 / FPGA 固件）与 `luci-app-fttr`，缺凭证时 `diy-part1.sh` 会直接报错退出。
 
-† `fiberhome_an4475-g2` 的板级 DTS / profile 只在 **`qwe-qaq/ponwrt`**（`pbs05/ponwrt` 尚未合入）。本 workflow 已固定 `pbs05/ponwrt`，选这个机型会在 `Validate configuration` 阶段因机型符号不存在而失败——需要它请到原 `Actions-Ponwrt` 仓库编。`factory` UBI 卷为 **2 MiB**（AN4-2MiB 容器）。FTTR 后端三件套（`h3c-fmcs` / `openwrt-fttr` / FPGA 固件）是 HM2004-DU 专属，本机用 SoC 内置下行 PON，**不启用** `ADD_FTTR`。
+† `fiberhome_an4475-g2` 的板级 DTS / profile 只在 **`qwe-qaq/ponwrt`**（`pbs05/ponwrt` 尚未合入）：构建时 `source` 必须选 `qwe-qaq/ponwrt`，否则会在 `Validate configuration` 阶段因机型符号不存在而失败。`factory` UBI 卷为 **2 MiB**（AN4-2MiB 容器）。FTTR 后端三件套（`h3c-fmcs` / `openwrt-fttr` / FPGA 固件）是 HM2004-DU 专属，本机用 SoC 内置下行 PON，**不启用** `ADD_FTTR`。
 
   另有 **`wifi7-an4475` 分支的 vendor full-MAC 驱动路线**，与 `master` 的 mt76 路线互斥，见下一节。
 
@@ -79,9 +79,8 @@
 1. **Warm Build Cache**（可选但推荐）→ `soc=an7581`、**`branch=wifi7-an4475`**、`prebuilt_host=预编译`。缓存 key 含分支，预热与主流程必须填**同一个**分支。
 2. **Build PonWrt** → **`branch=wifi7-an4475`**、`soc=an7581`、`profile=fiberhome_an4475-g2`、`scope=firmware`、`prebuilt_host=true`。
 
-> ⚠️ 上面这套（`wifi7-an4475` 分支 + `fiberhome_an4475-g2`）只在 fork `qwe-qaq/ponwrt` 里成立。
-> 本仓库 2026-12-12 起固定 `pbs05/ponwrt`、移除了 `source=fork` 选项，这一节已不适用，
-> 需要该路线请回原 `Actions-Ponwrt` 仓库构建。
+> ⚠️ 这套（`wifi7-an4475` 分支 + `fiberhome_an4475-g2`）只在 fork `qwe-qaq/ponwrt` 里成立，
+> 构建时 `source` 必须选 `qwe-qaq/ponwrt`（选 `pbs05/ponwrt` 会因 profile 不存在而失败）。
 3. `Resolve device profile` 检测到 `REPO_BRANCH=wifi7-an4475` 会自动把 `CONFIG_FILE` 切到 `configs/fiberhome_an4475-g2-wifi7.config`，并导出 `WIFI7_VENDOR=true`；`Validate configuration` 会额外校验 vendor 包、MTK SDK Kconfig 符号、L1 profile 是否都在 defconfig 后存活，以及 mt76 冲突包是否已关闭。
 4. 产物在 Artifact `OpenWrt_firmware_ponwrt-an7581-fiberhome_an4475-g2-prebuilt*` 与 Release tag `ponwrt-an7581-fiberhome_an4475-g2-prebuilt-wifi7-an4475`。
 
