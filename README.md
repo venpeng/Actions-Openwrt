@@ -30,7 +30,7 @@ znxt / h3c）在该 workflow 的 `profile` 下拉里同样可选。
 
 > **PonWrt 上游参考仓库**：[qwe-qaq/Actions-OpenWrt-AN758X](https://github.com/qwe-qaq/Actions-OpenWrt-AN758X)
 > —— 本仓库 `devices/ponwrt/` 的 workflow 结构、缓存策略与板级适配思路参考该仓库，
-> 源码本体仍指向 `pbs05/ponwrt`（`source=fork` 时指向 `qwe-qaq/ponwrt`）。
+> 源码本体固定指向 `pbs05/ponwrt`。
 
 > **PT1500-H01 上游参考仓库**：[lu-1991/rtl9617c-openwrt-CI](https://github.com/lu-1991/rtl9617c-openwrt-CI)
 > —— `devices/pt1500-h01/` 的 workflow 结构、板级定制与 FIT 启动校验参考该仓库，
@@ -103,7 +103,7 @@ znxt / h3c）在该 workflow 的 `profile` 下拉里同样可选。
 | `build-f7005mv3.yml` | `extra_plugins`、`cache`、`ccache`、`upload_release` |
 | `build-pt1500-h10.yml` | `extra_plugins`、`upload_release`、`prune_release`、`build_initramfs` |
 | `build-pt1500-h01.yml` | `source_branch`（默认 master）、`extra_plugins`、`upload_release`、`prune_release`、`build_initramfs` |
-| `build-ponwrt.yml` | `source`（默认 `pbs05/ponwrt`，可选 `fork`）、`branch`、`soc`（an7581 / an7583）、`profile`（默认 `nokia_xg-040g-md-ubi`）、`extra_plugins`、`prebuilt_host`、`cache`、`upload_release` 等 |
+| `build-ponwrt.yml` | `source`（固定 `pbs05/ponwrt`）、`branch`（默认 master）、`soc`（an7581 / an7583）、`profile`（默认 `nokia_xg-040g-md-ubi`）、`extra_plugins`（默认开启）、`prebuilt_host`、`cache`、`upload_release` 等 |
 | `cache-clean.yml` | `mode`（list / rollover / prefix / all）、`prefix` |
 
 路径：**Actions → 对应 workflow → Run workflow**。

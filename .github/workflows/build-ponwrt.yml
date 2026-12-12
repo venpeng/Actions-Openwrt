@@ -17,7 +17,8 @@ name: Build PonWrt (Airoha AN758x PON)
 env:
   BUILD_ROOT: /workdir
   SOURCE: ${{ github.event.inputs.source || 'pbs05/ponwrt' }}
-  REPO_URL: ${{ github.event.inputs.source == 'fork' && 'https://github.com/qwe-qaq/ponwrt' || 'https://github.com/pbs05/ponwrt' }}
+  # 源码仓库固定为上游 pbs05/ponwrt（原 fork 选项已移除）
+  REPO_URL: https://github.com/pbs05/ponwrt
   FEEDS_CONF: ''
   DIY_P1_SH: devices/ponwrt/diy-part1.sh
   DIY_P2_SH: devices/ponwrt/diy-part2.sh
@@ -40,7 +41,7 @@ env:
   PROFILE: ${{ github.event.inputs.profile || 'nokia_xg-040g-md-ubi' }}
   BUILD_SCOPE: ${{ github.event.inputs.scope || 'firmware' }}
   IGNORE_CACHE: ${{ github.event.inputs.ignore_cache || 'false' }}
-  EXTRA_PLUGINS: ${{ github.event.inputs.extra_plugins || 'false' }}
+  EXTRA_PLUGINS: ${{ github.event.inputs.extra_plugins || 'true' }}
   OPT_CRYPTO_ARM64CE: ${{ github.event.inputs.opt_arm64ce == '1' && '1' || '0' }}
   OPT_CRYPTO_CHACHA:  ${{ github.event.inputs.opt_chacha  == '1' && '1' || '0' }}
   OPT_CRYPTO_EIP93:   ${{ github.event.inputs.opt_eip93   == '1' && '1' || '0' }}
@@ -54,13 +55,12 @@ on:
   workflow_dispatch:
     inputs:
       source:
-        description: '编译源码仓库'
+        description: '编译源码仓库（固定 pbs05/ponwrt）'
         required: true
         default: 'pbs05/ponwrt'
         type: choice
         options:
           - pbs05/ponwrt
-          - fork
       branch:
         description: 'ponwrt 源码分支（AN4475-G2 用 vendor Wi-Fi 7 驱动时填 wifi7-an4475，并选 source=fork；master 走 mt76 路线）'
         required: true
@@ -119,13 +119,13 @@ on:
           - '1'
 
       extra_plugins:
-        description: '编译额外插件'
-        required: false
-        default: 'false'
+        description: '编译额外插件（清单：devices/ponwrt/configs/extra-packages.config）'
+        required: true
+        default: 'true'
         type: choice
         options:
-          - 'false'
           - 'true'
+          - 'false'
 
       scope:
         description: '构建范围 (toolchain-only 仅预热工具链缓存)'
@@ -222,9 +222,10 @@ jobs:
           # 用「年+周」做缓存版本号：用 run_id 会每轮存一份新副本，刷爆 10GB 配额
           echo "week=$(date +%Y%W)" >> "$GITHUB_OUTPUT"
 
-          # AN4475-G2 的板级支持只在 qwe-qaq/ponwrt（source=fork）
+          # AN4475-G2 的板级支持只合入了 qwe-qaq/ponwrt；本 workflow 已固定上游
+          # pbs05/ponwrt（fork 选项 2026-12-12 移除），该 profile 暂时编不过。
           if [ "$PROFILE" = "fiberhome_an4475-g2" ] && [ "${SOURCE}" != "fork" ]; then
-            echo "::warning::AN4475-G2 的板级支持在 qwe-qaq/ponwrt（source=fork），当前 ${SOURCE} 尚无该 profile；请把 source 选为 fork"
+            echo "::warning::AN4475-G2 的板级支持只在上游 fork qwe-qaq/ponwrt，pbs05/ponwrt 尚无该 profile；选这个机型会失败（其它机型不受影响）"
           fi
 
           if [ "$PROFILE" != "all" ]; then
@@ -1025,7 +1026,7 @@ jobs:
               || W7_MISS="$W7_MISS CONFIG_first_card_EEPROM_name"
             if [ -n "$W7_MISS" ]; then
               echo "::error::vendor Wi-Fi 7 关键符号在 defconfig 后缺失:$W7_MISS"
-              echo "::error::检查 source=fork / branch=wifi7-an4475、feeds install 是否完整、"
+              echo "::error::检查 branch=wifi7-an4475 是否为所选源码仓库的分支、feeds install 是否完整、"
               echo "::error::以及 diy-part1.sh 是否重建了 package/custom 的包索引 (tmp/.packageinfo)"
               exit 1
             fi
