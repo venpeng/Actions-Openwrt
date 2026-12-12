@@ -14,13 +14,15 @@
 | **锐捷 X60 / X60 Pro**（yuzhii0718） | `yuzhii0718/mt7986` | `sysupgrade.bin` | `build-x60.yml` |
 | **ASUS ACRH17** | ImmortalWrt `24.10` | `sysupgrade.bin` | `build-acrh17.yml` |
 | **ZTE F7005MV3** | ZWRT（中兴 ZX279133） | `squashfs-sysupgrade.bin` | `build-f7005mv3.yml` |
-| **友华 PT1500-H10** | rtl9617c-immortalwrt（Realtek RTL9617C） | `squashfs-sysupgrade.itb` | `build-pt1500-h10.yml` |
-| **友华 PT1500-H01**（2.5G PON） | rtl9617c-immortalwrt（Realtek RTL9617C） | `squashfs-sysupgrade.itb` | `build-pt1500-h01.yml` |
+| **友华 PT1500-H10 / H01**（H10 多一路电话口，其余相同） | rtl9617c-immortalwrt（Realtek RTL9617C） | `squashfs-sysupgrade.itb` | `build-pt1500-h10.yml`（H10）<br>`build-pt1500-h01.yml`（H01） |
 | **Nokia XG-040G-MD**（XG-PON ONU） | PonWrt（Airoha AN7581） | `squashfs-sysupgrade.itb` | `build-ponwrt.yml` |
 
 > 两种产物格式不要混：`rtl9617c` 平台（PT1500 / PT1570）是 FIT 镜像 `.itb`，
 > 由 U-Boot 写 `fit` 卷；`zx279133` 平台（F7005MV3）是 UBI/squashfs 布局的 `.bin`，
 > 完整文件名为 `immortalwrt-zte-zx279133-zte_f7005mv3-squashfs-sysupgrade.bin`。
+
+**PT1500-H10 与 PT1500-H01 是同一块板**，硬件只差 H10 多一路电话口（FXS），其余完全相同，
+所以包集合与配置基本一致；两个 `build-*.yml` 只是各自固定对应机型的 profile，按机器选 workflow 即可。
 
 PonWrt 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），profile 默认 `nokia_xg-040g-md-ubi`，
 详见 `devices/ponwrt/README.md`。除本机外的 AN7581/AN7583 机型（fiberhome / gemtek / unionman /
