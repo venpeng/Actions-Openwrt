@@ -10,6 +10,8 @@
 
 - **上游基座**：`crysister/rtl9617c-immortalwrt` 的 `master` 最新提交（不固定 commit；
   要编上游其它分支，在 Run workflow 里填分支名）。ImmortalWrt + Linux 6.18。
+- **上游参考仓库**：[lu-1991/rtl9617c-openwrt-CI](https://github.com/lu-1991/rtl9617c-openwrt-CI)
+  —— 本目录的 workflow 结构、板级定制与 FIT 启动校验思路参考该仓库。
 - **产物形态**：FIT ABI + squashfs + UBI，`root=/dev/fit0`（固件自洽，不依赖 bootloader 注入）
 - **单机型**：机型固定 `youhua_pt1500_h01_2p5g`，没有机型下拉。
 

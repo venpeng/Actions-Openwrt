@@ -15,6 +15,7 @@
 | **ASUS ACRH17** | ImmortalWrt `24.10` | `sysupgrade.bin` | `build-acrh17.yml` |
 | **ZTE F7005MV3** | ZWRT（中兴 ZX279133） | `squashfs-sysupgrade.bin` | `build-f7005mv3.yml` |
 | **友华 PT1500-H10** | rtl9617c-immortalwrt（Realtek RTL9617C） | `squashfs-sysupgrade.itb` | `build-pt1500-h10.yml` |
+| **友华 PT1500-H01**（2.5G PON） | rtl9617c-immortalwrt（Realtek RTL9617C） | `squashfs-sysupgrade.itb` | `build-pt1500-h01.yml` |
 | **Nokia XG-040G-MD**（XG-PON ONU） | PonWrt（Airoha AN7581） | `squashfs-sysupgrade.itb` | `build-ponwrt.yml` |
 
 > 两种产物格式不要混：`rtl9617c` 平台（PT1500 / PT1570）是 FIT 镜像 `.itb`，
@@ -29,6 +30,10 @@ znxt / h3c）在该 workflow 的 `profile` 下拉里同样可选。
 > —— 本仓库 `devices/ponwrt/` 的 workflow 结构、缓存策略与板级适配思路参考该仓库，
 > 源码本体仍指向 `pbs05/ponwrt`（`source=fork` 时指向 `qwe-qaq/ponwrt`）。
 
+> **PT1500-H01 上游参考仓库**：[lu-1991/rtl9617c-openwrt-CI](https://github.com/lu-1991/rtl9617c-openwrt-CI)
+> —— `devices/pt1500-h01/` 的 workflow 结构、板级定制与 FIT 启动校验参考该仓库，
+> 源码本体指向 `crysister/rtl9617c-immortalwrt`（分支可在 Run workflow 里切）。
+
 `yuzhii0718` 与 `padavanonly` 是**同一批机型的两份源码**（配置和脚本各存一份，互不影响），由 `build-x60.yml` 的 `source` 下拉切换。
 
 ---
@@ -42,6 +47,7 @@ znxt / h3c）在该 workflow 的 `profile` 下拉里同样可选。
 │   ├── build-acrh17.yml    ASUS ACRH17
 │   ├── build-f7005mv3.yml        ZTE F7005MV3
 │   ├── build-pt1500-h10.yml      友华 PT1500-H10
+│   ├── build-pt1500-h01.yml      友华 PT1500-H01（2.5G PON）
 │   ├── build-ponwrt.yml          Nokia XG-040G-MD 等 Airoha AN758x PON 机型
 │   ├── cache-clean.yml           缓存清理（手动模式 + 每周轮换）
 │   └── cache-keepalive.yml       缓存保活（每 3 天，防 7 天回收）
@@ -68,6 +74,12 @@ znxt / h3c）在该 workflow 的 `profile` 下拉里同样可选。
     │   ├── diy-part1.sh, diy-part2.sh
     │   ├── files/                       注入 rootfs 的文件（uci-defaults 等）
     │   └── scripts/{preflight.sh,verify-fit-boot.py}
+    ├── pt1500-h01/
+    │   ├── configs/{pt-1500-h01,pt-1500-h01.reference,extra-packages}.config
+    │   ├── diy-part1.sh, diy-part2.sh
+    │   ├── files/                       注入 rootfs 的文件
+    │   ├── FLASHING.md                  原厂 → U-Boot → OpenWrt 完整刷机流程
+    │   └── scripts/{preflight.sh,verify-fit-boot.py}
     └── ponwrt/                          Airoha AN758x（从 Actions-Ponwrt 迁入）
         ├── configs/{<profile>,extra-packages}.config   17 个机型配置
         ├── diy-part1.sh, diy-part2.sh
@@ -88,6 +100,7 @@ znxt / h3c）在该 workflow 的 `profile` 下拉里同样可选。
 | `build-acrh17.yml` | `extra_plugins`、`upload_release` |
 | `build-f7005mv3.yml` | `extra_plugins`、`cache`、`ccache`、`upload_release` |
 | `build-pt1500-h10.yml` | `extra_plugins`、`upload_release`、`prune_release`、`build_initramfs` |
+| `build-pt1500-h01.yml` | `source_branch`（默认 master）、`extra_plugins`、`upload_release`、`prune_release`、`build_initramfs` |
 | `build-ponwrt.yml` | `source`（pbs05 / fork）、`branch`、`soc`（an7581 / an7583）、`profile`（默认 `nokia_xg-040g-md-ubi`）、`extra_plugins`、`prebuilt_host`、`cache`、`upload_release` 等 |
 | `cache-clean.yml` | `mode`（list / rollover / prefix / all）、`prefix` |
 
