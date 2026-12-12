@@ -56,11 +56,11 @@ on:
       source:
         description: '编译源码仓库'
         required: true
-        default: 'fork'
+        default: 'pbs05/ponwrt'
         type: choice
         options:
-          - fork
           - pbs05/ponwrt
+          - fork
       branch:
         description: 'ponwrt 源码分支（AN4475-G2 用 vendor Wi-Fi 7 驱动时填 wifi7-an4475，并选 source=fork；master 走 mt76 路线）'
         required: true

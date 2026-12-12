@@ -101,7 +101,7 @@ znxt / h3c）在该 workflow 的 `profile` 下拉里同样可选。
 | `build-f7005mv3.yml` | `extra_plugins`、`cache`、`ccache`、`upload_release` |
 | `build-pt1500-h10.yml` | `extra_plugins`、`upload_release`、`prune_release`、`build_initramfs` |
 | `build-pt1500-h01.yml` | `source_branch`（默认 master）、`extra_plugins`、`upload_release`、`prune_release`、`build_initramfs` |
-| `build-ponwrt.yml` | `source`（pbs05 / fork）、`branch`、`soc`（an7581 / an7583）、`profile`（默认 `nokia_xg-040g-md-ubi`）、`extra_plugins`、`prebuilt_host`、`cache`、`upload_release` 等 |
+| `build-ponwrt.yml` | `source`（默认 `pbs05/ponwrt`，可选 `fork`）、`branch`、`soc`（an7581 / an7583）、`profile`（默认 `nokia_xg-040g-md-ubi`）、`extra_plugins`、`prebuilt_host`、`cache`、`upload_release` 等 |
 | `cache-clean.yml` | `mode`（list / rollover / prefix / all）、`prefix` |
 
 路径：**Actions → 对应 workflow → Run workflow**。

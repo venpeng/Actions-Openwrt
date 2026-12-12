@@ -29,7 +29,7 @@
 
 | 输入 | 取值 | 说明 |
 |---|---|---|
-| `source` | `pbs05/ponwrt` / `fork` | 编译哪个源码仓库。**必须和缓存预热时选的一致**，否则前缀对不上 |
+| `source` | `pbs05/ponwrt`（默认）/ `fork` | 编译哪个源码仓库。**必须和缓存预热时选的一致**，否则前缀对不上 |
 | `branch` | 默认 `master` / `wifi7-an4475` | AN4475-G2 用 vendor Wi-Fi 7 驱动时填 `wifi7-an4475`（需 `source=fork`）；分支进缓存 key 前缀，预热与主流程必须一致 |
 | `soc` | `an7581` / `an7583` | |
 | `profile` | 见下方机型表，`all` = 全机型 | 写错会在 `Validate configuration` 直接报错退出，不会静默全编 |
