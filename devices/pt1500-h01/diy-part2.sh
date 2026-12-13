@@ -219,8 +219,7 @@ if ! grep -q '^CONFIG_TARGET_rtl9617c=y$' .config \
   make defconfig
 fi
 for sym in rtl9617c-pon-control luci-app-rtl9617c-pon luci-app-rtl9617c-qos-v2 \
-           luci-ssl uhttpd fitblk tailscale \
-           luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn; do
+           luci-ssl uhttpd fitblk; do
   if ! grep -q "^CONFIG_PACKAGE_${sym}=y$" .config; then
     sed -i "/^# CONFIG_PACKAGE_${sym} is not set$/d; /^CONFIG_PACKAGE_${sym}=/d" .config
     echo "CONFIG_PACKAGE_${sym}=y" >> .config
@@ -270,8 +269,7 @@ else
   echo "  OK   initramfs-recovery 已关闭"
 fi
 for sym in rtl9617c-pon-control luci-app-rtl9617c-pon luci-app-rtl9617c-qos-v2 \
-           luci-ssl uhttpd fitblk tailscale \
-           luci-app-tailscale-community luci-i18n-tailscale-community-zh-cn \
+           luci-ssl uhttpd fitblk \
            luci-theme-argon luci-theme-bootstrap luci-i18n-argon-config-zh-cn; do
   grep -q "^CONFIG_PACKAGE_${sym}=y$" .config \
     || fail "$sym 在两次 defconfig 后被丢弃"

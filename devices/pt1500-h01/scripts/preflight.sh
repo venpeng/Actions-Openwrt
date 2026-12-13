@@ -60,7 +60,7 @@ for sym in CONFIG_TARGET_rtl9617c=y CONFIG_TARGET_ARCH_PACKAGES=\"aarch64_cortex
            CONFIG_PACKAGE_fitblk=y \
            CONFIG_PACKAGE_rtl9617c-pon-control=y \
            CONFIG_PACKAGE_luci-app-rtl9617c-pon=y CONFIG_PACKAGE_luci-ssl=y \
-           CONFIG_PACKAGE_uhttpd=y CONFIG_PACKAGE_tailscale=y \
+           CONFIG_PACKAGE_uhttpd=y \
            CONFIG_LUCI_LANG_zh_Hans=y; do
   grep -q "^${sym}$" "$CFG" && ok "$sym" || bad "$CFG 缺 $sym"
 done
