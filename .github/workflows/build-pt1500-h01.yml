@@ -62,7 +62,8 @@ env:
   # 上游分支：默认 master（取最新提交），表单里可改成上游其它分支
   REPO_BRANCH: ${{ github.event.inputs.source_branch || 'master' }}
   # 每次实际用到的 commit 会写进 SOURCE_HASH / build-info，便于事后追溯。
-  # 单机型：固定 PT1500-H01（diy-part2 / 产物命名 / Release 全用它）
+  # 单机型：机型由 configs/pt-1500-h01.config 选中（DEVICE_youhua_pt1500_h01_2p5g=y）；
+  # 这里的 TARGET_MODEL 只用于产物命名 / 过滤 / Release，diy-part2 会校验两者一致。
   TARGET_MODEL: youhua_pt1500_h01_2p5g
   # 注意：必须用 inputs.*（布尔上下文）。github.event.inputs.* 是字符串，
   # 字符串 'true' == true 在 GitHub 表达式里按数值比较（'true'->NaN）恒为 false，

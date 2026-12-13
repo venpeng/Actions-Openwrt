@@ -74,10 +74,14 @@ for pkg in kmod-rtl-ax-ap wpad-mesh-openssl wpad-basic-mbedtls \
     && bad "$CFG 含 ${pkg}（H10 无无线/USB/存储共享，不该编）" \
     || ok "未含 ${pkg}"
 done
-# 机型不得写死在配置里（由 diy-part2 固定选中 H10）
-grep -qE '^CONFIG_TARGET_rtl9617c_generic_DEVICE_.+=y$' "$CFG" \
-  && bad "$CFG 写死了机型（应由 diy-part2 选中 H10）" \
-  || ok "配置文件不含 DEVICE_* 选择"
+# 机型由基础配置决定（单机型仓库）：必须恰好选中 1 个，且就是 PT1500-H01
+n_devcfg=$(grep -cE '^CONFIG_TARGET_rtl9617c_generic_DEVICE_[A-Za-z0-9_]+=y$' "$CFG" || true)
+[ "$n_devcfg" = "1" ] \
+  && ok "配置选中 1 个机型" \
+  || bad "$CFG 选中 ${n_devcfg} 个机型（必须恰好 1 个）"
+grep -q '^CONFIG_TARGET_rtl9617c_generic_DEVICE_youhua_pt1500_h01_2p5g=y$' "$CFG" \
+  && ok "配置机型 = youhua_pt1500_h01_2p5g" \
+  || bad "$CFG 未选中 youhua_pt1500_h01_2p5g"
 # 主题：argon（默认）+ bootstrap 都常驻基础配置
 grep -q '^CONFIG_PACKAGE_luci-theme-argon=y$' "$CFG" \
   && grep -q '^CONFIG_PACKAGE_luci-i18n-argon-config-zh-cn=y$' "$CFG" \
@@ -110,10 +114,13 @@ grep -q '^apply_extra_list()' diy-part2.sh \
 grep -q 'EXTRA_PLUGINS:-true' diy-part2.sh \
   && ok "diy-part2 读取 EXTRA_PLUGINS（默认 true）" || bad "diy-part2 未读取 EXTRA_PLUGINS"
 
-# diy-part2 机型固定为 H10
-grep -q '^PROFILE=youhua_pt1500_h01_2p5g$' diy-part2.sh \
-  && ok "diy-part2 机型固定为 PT1500-H01" \
-  || bad "diy-part2 未固定 PROFILE=youhua_pt1500_h01_2p5g"
+# 机型只在配置里定：diy-part2 不得写死 PROFILE，必须从 .config 读取
+grep -qE '^PROFILE=[A-Za-z0-9_]+$' diy-part2.sh \
+  && bad "diy-part2 仍写死 PROFILE=（机型只应在 configs/pt-1500-h01.config 里决定）" \
+  || ok "diy-part2 未写死机型"
+grep -q 'PROFILE=$(grep' diy-part2.sh \
+  && ok "diy-part2 从 .config 读取机型" \
+  || bad "diy-part2 未从 .config 读取机型"
 
 # ---------------------------------------------------------------
 sec "4. workflow 结构与防回归"

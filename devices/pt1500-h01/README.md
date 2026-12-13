@@ -96,7 +96,9 @@ sysupgrade -n /tmp/immortalwrt-rtl9617c-generic-youhua_pt1500_h01_2p5g-squashfs-
   `diy-part1.sh` 只做 feeds 去环（qt5base / fwknop 两个会让 `make defconfig` 失败的递归依赖）。
 - **上游跟随 master**：Clone 只有一句 `git clone -b "$REPO_BRANCH" --single-branch --depth=1`，
   不指定 commit。每次实际用到的 commit 写进 `SOURCE_HASH` 与产物 `build-info`。
-- **两次 defconfig + 硬断言**：`diy-part2.sh` 固定选中 H01（target 是单 profile choice，一次只编一个机型），
+- **两次 defconfig + 硬断言**：机型在 `configs/pt-1500-h01.config` 里选中
+  （`CONFIG_TARGET_rtl9617c_generic_DEVICE_youhua_pt1500_h01_2p5g=y`），`diy-part2.sh`
+  只读取+校验、不复写（target 是单 profile choice，一次只编一个机型），
   再对包集合、ccache、initramfs、FIT 内核符号逐项断言，任何一条失败立即终止。
 - **失败可读**：`make -j` 失败自动回退 `make -j1 V=s`，仍失败则把最后 120 行与
   `error:` / `No space left` / `Killed` 等关键行抓成 GitHub 注解，并上传 `build.log`。
@@ -137,7 +139,7 @@ Release 是滚动语义（tag 固定），产物名固定，重编后同名附�
 ├── diy-part1.sh                    # feeds 之后、加载 .config 之前：feeds 去环（唯一的"注入"）
 ├── diy-part2.sh                    # 加载 .config 之后：默认值 + 两次 defconfig + 硬断言
 ├── configs/
-│   ├── pt-1500-h01.config           # 基础配置：只含平台必需包（机型由 diy-part2 选中）
+│   ├── pt-1500-h01.config           # 基础配置：平台必需包 + 机型选择
 │   ├── extra-packages.config        # 额外插件清单，受 extra_plugins 开关控制
 │   └── pt-1500-h01.reference.config # menuconfig 原始导出（存档对照，不参与构建）
 ├── files/

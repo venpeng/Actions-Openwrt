@@ -77,10 +77,22 @@ apply_extra_list() {
   done < "$file"
 }
 
-# ---- 机型：固定 PT1500-H01 --------------------------------------
-# 本仓库当前只服务这一个机型。以后要加机型，改这里的 PROFILE 与 configs/
-# 下的配置即可 —— target 是单 profile choice，一次只编一个。
-PROFILE=youhua_pt1500_h01_2p5g
+# ---- 机型：从 configs/pt-1500-h01.config 读取 --------------------
+# 单机型仓库：机型的唯一真源是基础配置里的 DEVICE_* 选择
+# （CONFIG_TARGET_rtl9617c_generic_DEVICE_youhua_pt1500_h01_2p5g=y）。
+# 这里只读取 + 校验，绝不写入 —— 一旦写入就有第二个真源，
+# 两边不一致时会编出 / 发布错机型。
+PROFILE=$(grep -oE '^CONFIG_TARGET_rtl9617c_generic_DEVICE_[A-Za-z0-9_]+=y$' .config 2>/dev/null \
+          | sed 's/^CONFIG_TARGET_rtl9617c_generic_DEVICE_//; s/=y$//' || true)
+n_cfg_dev=$(printf '%s' "$PROFILE" | grep -c . || true)
+[ -n "$PROFILE" ] \
+  || fail "基础配置没选中机型：configs/pt-1500-h01.config 缺 CONFIG_TARGET_rtl9617c_generic_DEVICE_*=y"
+[ "$n_cfg_dev" = "1" ] \
+  || fail "基础配置选了 ${n_cfg_dev} 个机型（必须恰好 1 个）：$(printf '%s' "$PROFILE" | tr '\n' ' ')"
+# workflow 的 TARGET_MODEL（决定产物命名 / 产物过滤 / Release 说明）必须与配置一致
+if [ -n "${TARGET_MODEL:-}" ] && [ "$TARGET_MODEL" != "$PROFILE" ]; then
+  fail "workflow TARGET_MODEL=${TARGET_MODEL} 与配置里的机型 ${PROFILE} 不一致"
+fi
 
 # 只改时区 / 时区名 / NTP。主机名、LAN IP 保持 config_generate 上游默认
 # （ImmortalWrt / 192.168.1.1），不做任何替换。
@@ -118,10 +130,11 @@ mkdir -p files/etc/apk/repositories.d
 } > files/etc/apk/repositories.d/distfeeds.list
 echo "✅ distfeeds.list 已生成"
 
-echo "---- [3/7] 机型 profile ----"
-# ---- 3. 机型 profile 双保险 ----
-grep -q "^CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y$" .config || \
-  echo "CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y" >> .config
+echo "---- [3/7] 机型 profile（来自配置，只校验不写入） ----"
+# ---- 3. 机型 profile：配置里已经选定，这里只确认 ----
+grep -q "^CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y$" .config \
+  || fail "机型 ${PROFILE} 在 defconfig 前就不见了（基础配置被改写？）"
+echo "✅ 机型: $PROFILE（configs/pt-1500-h01.config）"
 
 echo "---- [4/7] ccache / initramfs ----"
 # ---- 4. 编译加速（ccache）与镜像范围（initramfs） ----
@@ -229,16 +242,16 @@ done
 make defconfig
 
 # 只构建所选机型。
-# target 是单 profile choice（TARGET_MULTI_PROFILE 未开），选中一个就会自动取消
-# 其余设备项，不需要逐个"关掉别的机型"。这里只补一次符号 + 断言最终只选中 1 个，
-# 防止上游哪天打开多机型模式导致一次吐出多个 itb。
-grep -q "^CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y$" .config \
-  || echo "CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y" >> .config
+# target 是单 profile choice（TARGET_MULTI_PROFILE 未开），配置里选中一个就自动
+# 取消其余设备项。这里只做校验：defconfig 之后必须仍是"配置里那一个、且只有 1 个"，
+# 防止上游把 choice 改成多选后一次吐出多个 itb。
 n_dev=$(grep -cE '^CONFIG_TARGET_rtl9617c_generic_DEVICE_[A-Za-z0-9_]+=y$' .config || true)
 if [ "$n_dev" != "1" ]; then
   dev_diag
-  fail "启用了 $n_dev 个机型，必须只有 $PROFILE"
+  fail "启用了 ${n_dev} 个机型，必须只有 $PROFILE"
 fi
+grep -q "^CONFIG_TARGET_rtl9617c_generic_DEVICE_${PROFILE}=y$" .config \
+  || { dev_diag; fail "defconfig 之后机型不再是 ${PROFILE}（配置里的选择被丢弃）"; }
 
 echo "---- [7/7] 硬断言 ----"
 # ---- 7. 硬断言（任何一条失败都说明配置被破坏，提前终止而不是编两小时后炸）----
