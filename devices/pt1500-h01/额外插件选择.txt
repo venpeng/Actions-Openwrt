@@ -12,6 +12,12 @@ LuCI ---> Applications ---> luci-app-ddns   #动态域名 DNS
 
 LuCI ---> Applications ---> luci-app-homeproxy #HomeProxy代理
 
+LuCI ---> Applications ---> luci-app-rtl9617c-iptv-v2   #IPTV 融合控制中心
+LuCI ---> Applications ---> luci-app-rtl9617c-pe   #协处理器的看板
+LuCI ---> Applications ---> luci-app-rtl9617c-pon   #ONU 光链路管理
+LuCI ---> Applications ---> luci-app-rtl9617c-qos-v2    #硬件流控主力版
+LuCI ---> Applications ---> luci-app-rtl9617c-status-temp   #SoC 实时温度
+
 LuCI ---> Applications ---> luci-app-rtp2httpd  #IPTV组播转单播
 
 LuCI ---> Applications ---> luci-app-ttyd   #ttyd终端
