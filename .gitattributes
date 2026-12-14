@@ -9,3 +9,7 @@
 *.py                                   text eol=lf
 devices/pt1500-h01/files/etc/uci-defaults/*  text eol=lf
 *.jq      text eol=lf
+
+# LuCI 前端覆盖层：CRLF 会让浏览器侧 JS 解析出多余的 \r，
+# 状态页可能整块不渲染，统一锁 LF。
+*.js text eol=lf
