@@ -146,7 +146,6 @@ jobs:
     outputs:
       cache_prefix: ${{ steps.cache-key.outputs.prefix }}
       cache_key: ${{ steps.cache-key.outputs.key }}
-    env:
 
     steps:
       - name: Checkout
