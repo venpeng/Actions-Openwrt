@@ -51,7 +51,7 @@ ADD_XXEASYMESH=true    # XxEasyMesh：预编译 aarch64 守护进程 + LuCI 界�
                         #   （不走 git clone：上游只发 tar.gz，没有源码仓）
                         #   ⚠ 二进制 7.4 MiB，rootfs 会实打实变大，机型上装不下就关掉
 # 以下开关可被环境变量覆盖（: ${VAR:=默认}）；选「不拉仓库」时 workflow 注入 ADD_FTTR=false
-: "${ADD_FTTR:=true}"       # FTTR 全家桶总开关（下面的子开关都受它管）★H3C / AN4475 两平台共用
+: "${ADD_FTTR:=false}"      # FTTR 全家桶总开关 ★H3C / AN4475 两平台专用；040g-md 不支持 FTTR，默认关
 : "${ADD_FMCS:=true}"       # h3c-fmcs：Micro-OLT FPGA 内核驱动（kmod-h3c-fmcs）★仅 HM2004-DU
 : "${ADD_FMCS_FW:=true}"    # h3c-fmcs-firmware：FPGA 比特流 FTTR_TOP.sbit ★仅 HM2004-DU
 : "${ADD_FSL:=true}"        # fiberhome-fsl：AN4475 下行 PON 的 FSL 内核驱动（kmod-fiberhome-fsl）★仅 AN4475-G2
@@ -64,9 +64,10 @@ ADD_XXEASYMESH=true    # XxEasyMesh：预编译 aarch64 守护进程 + LuCI 界�
 # workflow 把 PROFILE 导出为环境变量，其余机型直接跳过，不白花 clone 时间。
 # ⚠ 不能默认成某个机型：warm-cache.yml 也调本脚本却不设 PROFILE、也没有
 #   仓库凭证，默认拉任一平台都会白花 clone 时间甚至认证失败。
-# ⚠ 本仓库只做 nokia_xg-040g-md-ubi（AN7581），下面所有 FTTR 分支
-#   （h3c_hm2004-du / fiberhome_an4475-g2）对 040g-md 都不会命中，
-#   保留是为了以后换机型时能直接用，不要因为"看起来用不到"而删。
+# ⚠ 本仓库只做 nokia_xg-040g-md-ubi（AN7581），**该机型不支持 FTTR**：
+#   workflow 里的 FTTR 输入（private_repo / private_repo_branch / ssh）已删除，
+#   ADD_FTTR 默认 false，下面的 FTTR 分支对 040g-md 一律不命中。
+#   代码保留是为了以后换机型（H3C HM2004-DU / FiberHome AN4475-G2）时能直接复用。
 FTTR_PROFILE="${PROFILE:-none}"
 
 clone() {  # clone <url> <dir> [branch]

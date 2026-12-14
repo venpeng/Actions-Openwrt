@@ -62,7 +62,8 @@
 
 ## 插件开关（`diy-part1.sh`）
 
-默认只开 `ADD_AIROHA_NPU` / `ADD_LUCI_APP` / `ADD_FTTR`（本机用得上），其余开关都是 `false`。
+默认只开 `ADD_AIROHA_NPU` / `ADD_LUCI_APP`（本机用得上），其余开关都是 `false`。
+`ADD_FTTR` 及 FTTR 子开关默认关闭 —— 040g-md 不支持 FTTR。
 开关须与 `configs/an7581.config` 里的 `=y` 一一对应：
 
 | 开关 | 包 | 备注 |
