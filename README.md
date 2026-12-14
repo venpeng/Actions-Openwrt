@@ -71,18 +71,12 @@ znxt / h3c）在该 workflow 的 `profile` 下拉里同样可选。
     │   ├── config/extra-packages.config
     │   └── scripts/ci/*.sh              gen-config / verify-config / cache
     ├── pt1500-h01/
-    │   ├── configs/{pt-1500-h01,extra-packages}.config
-    │   ├── diy-part1.sh, diy-part2.sh
-    │   ├── files/                       注入 rootfs 的文件（uci-defaults 等）
-    │   └── scripts/{preflight.sh,verify-fit-boot.py}
-    ├── pt1500-h01/
     │   ├── configs/{pt-1500-h01,pt-1500-h01.reference,extra-packages}.config
     │   ├── diy-part1.sh, diy-part2.sh
-    │   ├── files/                       注入 rootfs 的文件
-    │   ├── FLASHING.md                  原厂 → U-Boot → OpenWrt 完整刷机流程
+    │   ├── files/                       注入 rootfs 的文件（uci-defaults、状态页覆盖层）
     │   └── scripts/{preflight.sh,verify-fit-boot.py}
-    └── ponwrt/                          Airoha AN758x（从 Actions-Ponwrt 迁入）
-        ├── configs/{<profile>,extra-packages}.config   17 个机型配置
+    └── ponwrt/                          Nokia XG-040G-MD（Airoha AN7581，从 Actions-Ponwrt 迁入）
+        ├── configs/{an7581,nokia_xg-040g-md-ubi,extra-packages}.config   1 个机型
         ├── diy-part1.sh, diy-part2.sh
         ├── files/                       注入 rootfs 的文件
         ├── packages/                    仓库自带包（xxeasymesh 等）

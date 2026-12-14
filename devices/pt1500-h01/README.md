@@ -2,8 +2,6 @@
 
 友华 **PT1500-H01**（Realtek **RTL9617C**，2.5G PON）的 OpenWrt FIT 固件云编译仓库。
 
-> **从原厂刷到 OpenWrt 的完整流程见 [FLASHING.md](FLASHING.md)**（备份 → 刷 U-Boot →
-> 生成 Factory → 刷固件），含机型指纹校验与救砖方法。
 
 采用 P3TERX `Actions-OpenWrt` 的"定制层"思路：**本仓库不存 OpenWrt 源码**，只放
 包集合、rootfs 默认值和防回归断言；GitHub Actions 在 runner 上克隆上游源码、编译、校验、发布。
@@ -57,22 +55,7 @@
 
 ---
 
-## 3. 刷机
-
-**用 `immortalwrt-rtl9617c-generic-youhua_pt1500_h01_2p5g-squashfs-sysupgrade.itb`，不要用
-`initramfs-recovery`**（后者跑在
-内存里，重启即失、配置不保存，只适合救砖/试启动）。
-
-```sh
-# 路由器上（或 LuCI → 系统 → 备份/刷写固件）
-sysupgrade -n /tmp/immortalwrt-rtl9617c-generic-youhua_pt1500_h01_2p5g-squashfs-sysupgrade.itb
-```
-
-产物用上游默认文件名，不带时间戳；编译时间写在 Release 说明与 `build-info.txt` 里。
-
----
-
-## 4. 刷完的出厂默认值
+## 3. 刷完的出厂默认值
 
 | 项目 | 默认值 |
 |---|---|
@@ -103,7 +86,7 @@ sysupgrade -n /tmp/immortalwrt-rtl9617c-generic-youhua_pt1500_h01_2p5g-squashfs-
 
 ---
 
-## 5. 编译流水线（31 步）
+## 4. 编译流水线（31 步）
 
 关键设计：
 
@@ -147,7 +130,7 @@ Release 是滚动语义（tag 固定），产物名固定，重编后同名附�
 
 ---
 
-## 6. 目录结构
+## 5. 目录结构
 
 ```
 .
@@ -169,18 +152,19 @@ Release 是滚动语义（tag 固定），产物名固定，重编后同名附�
 
 ---
 
-## 7. 刷完怎么验
+## 6. 产物自检
 
 1. **启动**：串口应出现 `mapped 1 uImage.FIT filesystem sub-image as /dev/fit0`，
    随后挂到 `/dev/fit0`（不是 `rootfs`）。
 2. **网口**：`ip -br link` 应看到 `lan1..lan4`、`pon0`；`lan1` 是 2.5G。
 3. **登录**：`192.168.1.1`，主机名 `ImmortalWrt`（型号显示 `Youhua PT1500-H01 2.5G`，来自 DTS）。
 4. **拨号**：LuCI → 网络 → 接口，PPPoE 填账号密码，确认 `pppoe-wan` 起来。
-5. **升级**：LuCI 里直接刷下一个 `sysupgrade.itb`，应能正常重启到新固件。
+5. **产物类型**：输出是标准 `sysupgrade.itb`，带 `fitblk` 与 FIT `config-1`，
+   可被上游 sysupgrade 流程识别（具体刷写方式不在本仓库范围）。
 
 ---
 
-## 8. 常见问题
+## 7. 常见问题
 
 **Q：为什么没有"无线"菜单？**
 H01 没有无线硬件（DTS 里没有 `pcie` / `wifi` 节点），固件里也不带 `wpad` / 驱动。
@@ -215,7 +199,7 @@ workflow 接线，不用等 CI。
 
 ---
 
-## 9. 上游与致谢
+## 8. 上游与致谢
 
 | 项目 | 值 |
 |---|---|
