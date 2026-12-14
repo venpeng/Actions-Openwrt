@@ -1,8 +1,8 @@
 # =============================================================
-# PonWrt / Airoha AN758x PON
+# PonWrt / Nokia XG-040G-MD（AN7581）
 #
 # 定制层在 devices/ponwrt/（从 Actions-Ponwrt 的 master 迁移，2026-12-12）：
-#   devices/ponwrt/configs/    各机型 .config + extra-packages.config
+#   devices/ponwrt/configs/    an7581.config（SoC 通用）+ nokia_xg-040g-md-ubi.config + extra-packages.config
 #   devices/ponwrt/scripts/    pwrt-cache.sh / patch-*.sh / prepare-*.sh
 #   devices/ponwrt/files/      rootfs 覆盖文件
 #   devices/ponwrt/packages/   仓库内自带的包（xxeasymesh 等）
@@ -16,9 +16,9 @@ name: Build PonWrt (Airoha AN758x PON)
 
 env:
   BUILD_ROOT: /workdir
-  SOURCE: ${{ github.event.inputs.source || 'pbs05/ponwrt' }}
-  # 默认上游 pbs05/ponwrt；选 qwe-qaq/ponwrt 时走 fork（多 AN4475-G2 / wifi7 板级）
-  REPO_URL: ${{ github.event.inputs.source == 'qwe-qaq/ponwrt' && 'https://github.com/qwe-qaq/ponwrt' || 'https://github.com/pbs05/ponwrt' }}
+  # 只做 Nokia XG-040G-MD（AN7581），源码固定上游主线 pbs05/ponwrt
+  SOURCE: pbs05/ponwrt
+  REPO_URL: https://github.com/pbs05/ponwrt
   FEEDS_CONF: ''
   DIY_P1_SH: devices/ponwrt/diy-part1.sh
   DIY_P2_SH: devices/ponwrt/diy-part2.sh
@@ -37,8 +37,8 @@ env:
   TZ: Asia/Shanghai
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   REPO_BRANCH: ${{ github.event.inputs.branch || 'master' }}
-  SOC: ${{ github.event.inputs.soc || 'an7581' }}
-  PROFILE: ${{ github.event.inputs.profile || 'nokia_xg-040g-md-ubi' }}
+  SOC: an7581
+  PROFILE: nokia_xg-040g-md-ubi
   BUILD_SCOPE: ${{ github.event.inputs.scope || 'firmware' }}
   IGNORE_CACHE: ${{ github.event.inputs.ignore_cache || 'false' }}
   EXTRA_PLUGINS: ${{ github.event.inputs.extra_plugins || 'true' }}
@@ -54,44 +54,10 @@ on:
   repository_dispatch:
   workflow_dispatch:
     inputs:
-      source:
-        description: '编译源码仓库（pbs05 上游主线 / qwe-qaq fork：多 AN4475-G2 与 wifi7 板级）'
-        required: true
-        default: 'pbs05/ponwrt'
-        type: choice
-        options:
-          - pbs05/ponwrt
-          - qwe-qaq/ponwrt
       branch:
-        description: 'ponwrt 源码分支（AN4475-G2 用 vendor Wi-Fi 7 驱动时填 wifi7-an4475，并选 source=fork；master 走 mt76 路线）'
+        description: 'ponwrt 源码分支（默认 master）'
         required: true
         default: 'master'
-      soc:
-        description: 'SoC 平台'
-        required: true
-        default: 'an7581'
-        type: choice
-        options:
-          - an7581
-          - an7583
-      profile:
-        description: '机型 profile (all=全机型编译)'
-        required: true
-        default: 'nokia_xg-040g-md-ubi'
-        type: choice
-        options:
-          - nokia_xg-040g-md-ubi
-          - fiberhome_hg5585f-cu
-          - fiberhome_hg5585f-ct
-          - fiberhome_hg5382a
-          - fiberhome_an4475-g2
-          - gemtek_xg2010g
-          - nokia_xg-040g-tf-ubi
-          - unionman_ung00a
-          - znxt_zn504xg-d
-          - znxt_zn515xg-d
-          - h3c_hm2004-du
-          - nokia_xg-040g-mf-ubi
       opt_arm64ce:
         description: 'arm64 汇编加密实现（AN7581 走 NEON 位切片 / AN7583 走 CE，按 SoC 自动选）'
         required: false
@@ -223,33 +189,12 @@ jobs:
           # 用「年+周」做缓存版本号：用 run_id 会每轮存一份新副本，刷爆 10GB 配额
           echo "week=$(date +%Y%W)" >> "$GITHUB_OUTPUT"
 
-          # AN4475-G2 的板级支持只合入了 qwe-qaq/ponwrt；选 pbs05/ponwrt 时没有该 profile。
-          if [ "$PROFILE" = "fiberhome_an4475-g2" ] && [ "${SOURCE}" != "qwe-qaq/ponwrt" ]; then
-            echo "::warning::AN4475-G2 的板级支持只在 qwe-qaq/ponwrt，当前 source=${SOURCE} 尚无该 profile；请把 source 选为 qwe-qaq/ponwrt"
-          fi
-
-          if [ "$PROFILE" != "all" ]; then
-            case "$PROFILE" in
-              nokia_xg-040g-mf*) SOC="an7583" ;;
-              *)                  SOC="an7581" ;;
-            esac
-          fi
-
-          # 若传入的 soc 与机型冲突，以机型为准
           echo "SOC=$SOC" >> "$GITHUB_ENV"
           echo "PROFILE=$PROFILE" >> "$GITHUB_ENV"
           # DEVICE_NAME 同时决定 artifact 名 / Release tag / 旧 tag 清理三处；
           # 末尾带 host 模式，source 与 prebuilt 并行时产物不互相覆盖。
           echo "DEVICE_NAME=ponwrt-${SOC}-${PROFILE}-${HOST_MODE}" >> "$GITHUB_ENV"
-          # profile=all 用 SoC 通用配置；vendor Wi-Fi 7 分支用专用配置
-          if [ "$PROFILE" = "all" ]; then
-            echo "CONFIG_FILE=devices/ponwrt/configs/${SOC}.config" >> "$GITHUB_ENV"
-          elif [ "${WIFI7_VENDOR}" = "true" ]; then
-            echo "CONFIG_FILE=devices/ponwrt/configs/fiberhome_an4475-g2-wifi7.config" >> "$GITHUB_ENV"
-            echo "✅ vendor Wi-Fi 7 配置: devices/ponwrt/configs/fiberhome_an4475-g2-wifi7.config"
-          else
-            echo "CONFIG_FILE=devices/ponwrt/configs/${PROFILE}.config" >> "$GITHUB_ENV"
-          fi
+          echo "CONFIG_FILE=devices/ponwrt/configs/${PROFILE}.config" >> "$GITHUB_ENV"
 
           echo "========================================"
           echo "SoC      : $SOC"
@@ -869,19 +814,6 @@ jobs:
           fi
           echo "✅ 状态插件校验通过"
 
-          # 面板 LED 插件只在 AN4475-G2 启用：15 颗灯的映射是这块板 PCA9555 的
-          # 实际脚位，别的机型装上会把灯点错。缺了它就是固件里没有灯语义守护，
-          # 光信号灯会停在 DTS 的 default-state（灭）上，所以这里当硬错误。
-          if [ "$PROFILE" = "fiberhome_an4475-g2" ]; then
-            if ! grep -q "^CONFIG_PACKAGE_luci-app-ledpanel=y" .config; then
-              echo "::error::luci-app-ledpanel 未启用，检查 diy-part1.sh 是否把包拷进 package/custom"
-              echo "  1) 包目录: $([ -d package/custom/luci-app-ledpanel ] && echo '存在' || echo '不存在')"
-              echo "  2) Makefile: $([ -f package/custom/luci-app-ledpanel/Makefile ] && echo '存在' || echo '不存在')"
-              exit 1
-            fi
-            echo "✅ 面板 LED 插件校验通过"
-          fi
-
           # 设备包闭环校验（DEVICE_PACKAGES → CONFIG_PACKAGE_*=y）：
           #   DEVICE_PACKAGES 经 target-metadata 变成 select DEFAULT_<pkg>，
           #   元数据陈旧就指空、包静默消失，直到 image.mk 的 apk 路径
@@ -1083,7 +1015,7 @@ jobs:
             #   ERROR (phandle_references): /soc/pcie@1fc00000:
             #   Reference to non-existent node or label "pcie0_pins"
             # 这种错误纯文本就能查，用一个几十行的脚本提前到这一步。
-            DTS="target/linux/airoha/dts/an7581-fiberhome-an4475-g2.dts"
+            DTS="target/linux/airoha/dts/an7581-nokia_xg-040g-md-ubi.dts"
             if [ -f "$DTS" ]; then
               python3 "$GITHUB_WORKSPACE/devices/ponwrt/scripts/check-dts-refs.py" "$DTS" || {
                 echo "::error::修 $DTS 里报出来的 &label 拼写，别等 65 分钟后的 dtc"

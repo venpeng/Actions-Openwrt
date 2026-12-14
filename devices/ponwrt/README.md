@@ -7,7 +7,7 @@
 > `build-x60` 互不影响。
 
 基于 P3TERX `Actions-OpenWrt` 模板重构，源码指向 [pbs05/ponwrt](https://github.com/pbs05/ponwrt)（默认分支 `master`）。
-产出 AN7581 / AN7583 PON 光猫的 OpenWrt 固件，带机型选择、磁盘释放和滚动构建缓存。
+**本仓库只编一台机器：Nokia XG-040G-MD（AN7581，XG-PON ONU，`nokia_xg-040g-md-ubi`）**，带磁盘释放和滚动构建缓存。其他 AN758x 机型的配置已移除。
 
 > **上游参考仓库**：[qwe-qaq/Actions-OpenWrt-AN758X](https://github.com/qwe-qaq/Actions-OpenWrt-AN758X)
 > —— 本 workflow 的结构、缓存策略与 AN758x 板级适配参考该仓库；本机用的是
@@ -17,8 +17,8 @@
 
 免费 runner 单次上限 6 小时（job 350 分钟），首次全量编译（工具链 + 内核 + 全包）大概率超时，按这个顺序跑：
 
-1. **Warm Build Cache** → `soc=an7581和an7583`、`prebuilt_host=预编译`，把工具链缓存建起来
-2. **Build PonWrt** → 选 `soc` / `profile` → `scope=firmware` 出固件
+1. **Warm Build Cache** → `soc=an7581`、`prebuilt_host=预编译`，把工具链缓存建起来
+2. **Build PonWrt** → `scope=firmware` 出固件（机型固定 040g-md，无需选择）
 3. 仍然超时：把 `configs/*.config` 里不需要的 luci-app / 语言包删掉再提交
 
 > 不预热也能直接跑 `firmware`——缓存是滚动式的，第一次跑完会自动存下工具链。预热只是给怕超时的人用的。
@@ -29,10 +29,7 @@
 
 | 输入 | 取值 | 说明 |
 |---|---|---|
-| `source` | `pbs05/ponwrt`（默认）/ `qwe-qaq/ponwrt` | 上游主线 / fork（多 AN4475-G2 与 `wifi7-an4475` 板级）。**必须和缓存预热时选的一致**，否则前缀对不上 |
-| `branch` | 默认 `master` | 分支进缓存 key 前缀，预热与主流程必须一致。选 `qwe-qaq/ponwrt` 时该 fork 的默认分支是 `main`；`wifi7-an4475` 只在 fork 上有 |
-| `soc` | `an7581` / `an7583` | |
-| `profile` | 见下方机型表，`all` = 全机型 | 写错会在 `Validate configuration` 直接报错退出，不会静默全编 |
+| `branch` | 默认 `master` | 分支进缓存 key 前缀，预热与主流程必须一致 |
 | `scope` | `firmware` / `toolchain-only` | 后者只建工具链缓存，不出固件、不发 Release |
 | `prebuilt_host` | `true`（默认）/ `false` | `true` 用 runner 的 Go/Rust/LLVM，快 1.5~2.5 小时；`false` 全部从源码编，产物可复现 |
 | `ignore_cache` | `false` / `true` | 跳过缓存恢复强制重编（仍会存新一代） |
@@ -51,59 +48,22 @@
 
 ## 支持的机型
 
-| SoC | profile |
-|---|---|
-| AN7581 | `fiberhome_hg5382a` `fiberhome_an4475-g2`† `fiberhome_hg5585f-ct` `fiberhome_hg5585f-cu` `gemtek_xg2010g` `nokia_xg-040g-md-ubi` `nokia_xg-040g-tf-ubi` `unionman_ung00a` `znxt_zn504xg-d` `znxt_zn515xg-d` `h3c_hm2004-du`※ |
-| AN7583 | `nokia_xg-040g-mf` `nokia_xg-040g-mf-ubi` |
-
-※ `h3c_hm2004-du` 额外依赖私有仓库 `openwrt-fttr`（FTTR 驱动 / 控制端 / FPGA 固件）与 `luci-app-fttr`，缺凭证时 `diy-part1.sh` 会直接报错退出。
-
-† `fiberhome_an4475-g2` 的板级 DTS / profile 只在 **`qwe-qaq/ponwrt`**（`pbs05/ponwrt` 尚未合入）：构建时 `source` 必须选 `qwe-qaq/ponwrt`，否则会在 `Validate configuration` 阶段因机型符号不存在而失败。`factory` UBI 卷为 **2 MiB**（AN4-2MiB 容器）。FTTR 后端三件套（`h3c-fmcs` / `openwrt-fttr` / FPGA 固件）是 HM2004-DU 专属，本机用 SoC 内置下行 PON，**不启用** `ADD_FTTR`。
-
-  另有 **`wifi7-an4475` 分支的 vendor full-MAC 驱动路线**，与 `master` 的 mt76 路线互斥，见下一节。
-
-## AN4475-G2 vendor Wi-Fi 7 云编译（`wifi7-an4475` 分支）
-
-原厂无线栈是 MediaTek **vendor full-MAC** 驱动（`mt_wifi` / `mtk_hwifi` / `mt7993` / `mt799b` / `wifi-profile`），不是 mt76/mac80211。`qwe-qaq/ponwrt@wifi7-an4475` 分支已把这套包放进 `package/custom/`，并**删除了 DTS 里的 `mediatek,mt76` PCIe 子节点**，让 vendor 驱动按 PCI `14c3:7993` / `14c3:799b` 绑定。两条路线互斥：
-
-| | `master` + `configs/fiberhome_an4475-g2.config` | `wifi7-an4475` + `configs/fiberhome_an4475-g2-wifi7.config` |
+| SoC | profile | 说明 |
 |---|---|---|
-| 驱动 | mt76 / mac80211（`kmod-mt7996e` + `kmod-mt7990-firmware`） | vendor full-MAC（`kmod-mt_wifi7` / `mt_hwifi` / `mt7993` / `mt799b`） |
-| DTS | 有 `mt7990@0,0 { compatible = "mediatek,mt76" }` | 已删除该子节点 |
-| 固件 | `mt7990_wm.bin` / `rom_patch` | `WIFI_RAM_CODE_MT7993_1_1.bin` / `WIFI_MT7993_PATCH_MCU_1_1_hdr.bin` / `MT7993_EEPROM.bin` |
-| NPU 固件 | `en7581_npu_*.bin`（`airoha-en7581-npu-firmware`） | `en7581_MT7996_npu_*.bin`（`airoha-en7581-mt7996-npu-firmware`，与 DTS `firmware-name` 一致） |
-| 校准 | mt76 默认 | `wifi_e2p.init` 从 Factory 分区提取 `e2p`（`0x14a800`） |
+| AN7581 | `nokia_xg-040g-md-ubi` | Nokia XG-040G-MD，XG-PON ONU；源码固定 `pbs05/ponwrt@master` |
 
-### 运行步骤
+配置分两层：`configs/an7581.config` 是 SoC 通用配置（`CONFIG_TARGET_airoha*`），
+`configs/nokia_xg-040g-md-ubi.config` 在其之上补机型符号与包。`Resolve device profile`
+步骤固定选后者。
 
-1. **Warm Build Cache**（可选但推荐）→ `soc=an7581`、**`branch=wifi7-an4475`**、`prebuilt_host=预编译`。缓存 key 含分支，预热与主流程必须填**同一个**分支。
-2. **Build PonWrt** → **`branch=wifi7-an4475`**、`soc=an7581`、`profile=fiberhome_an4475-g2`、`scope=firmware`、`prebuilt_host=true`。
-
-> ⚠️ 这套（`wifi7-an4475` 分支 + `fiberhome_an4475-g2`）只在 fork `qwe-qaq/ponwrt` 里成立，
-> 构建时 `source` 必须选 `qwe-qaq/ponwrt`（选 `pbs05/ponwrt` 会因 profile 不存在而失败）。
-3. `Resolve device profile` 检测到 `REPO_BRANCH=wifi7-an4475` 会自动把 `CONFIG_FILE` 切到 `configs/fiberhome_an4475-g2-wifi7.config`，并导出 `WIFI7_VENDOR=true`；`Validate configuration` 会额外校验 vendor 包、MTK SDK Kconfig 符号、L1 profile 是否都在 defconfig 后存活，以及 mt76 冲突包是否已关闭。
-4. 产物在 Artifact `OpenWrt_firmware_ponwrt-an7581-fiberhome_an4475-g2-prebuilt*` 与 Release tag `ponwrt-an7581-fiberhome_an4475-g2-prebuilt-wifi7-an4475`。
-
-> 用 `pbs05/ponwrt` 或 `master` 跑 AN4475-G2 时保持原样即可（mt76 路线），本改动不会影响其它机型。
-
-### 配置要点（`configs/fiberhome_an4475-g2-wifi7.config`）
-
-- `CONFIG_PACKAGE_kmod-mt_wifi7` / `mt_wifi_osal` / `mt_hwifi` / `mtk_pci` / `connac_if` / `mt7993` / `mt799b` / `wifi-profile` / `mtwifi-cfg-ucode` / `mwctl` 全部 `=y`，与源码树 `image/an7581.mk` 的 `DEVICE_PACKAGES` 逐项对账（`Validate configuration` 会核对 `tmp/.targetinfo` 的 `Target-Profile-Packages`）。
-- `CONFIG_MTK_HWIFI_MT7993=y` / `MT799B=y`：这两个符号在 `config.in` 里**没有 default y**，不写就选不中芯片包，且 `mt_hwifi/Makefile` 的 MT7993 固件安装块也不会执行。`RRO_MODE=5` / `OPTION_TYPE=1` / `INTR_OPTION_SET=4` 对齐原厂 EN7581 加载参数。
-- `CONFIG_MTK_WIFI7_CHIP_MT7993=y`：触发 `mt_wifi7/Makefile` 安装 `MT7993_EEPROM.bin` 与 iPAiLNA / ePAeLNA 默认 bin。
-- `CONFIG_DRIVER_11AC/AX/BE_SUPPORT=y`：`mt_wifi7` 的 `DEPENDS` 带 `+@DRIVER_11*` 三个符号，默认全是 n。
-- `CONFIG_first_card_*`（`name="MT7993"`、`EEPROM_size="0x14a800"`、`EEPROM_name="e2p"`、`main_ifname="ra0;rai0"`），并显式 `# CONFIG_second_card is not set` / `# CONFIG_third_card is not set`（`l1profile.config.in` 里两者默认 y，是 MT7615）。`make-l1profile.py` 只认 `.config` 里显式出现的行，缺了会生成只有 `Default` 的空 `l1profile.dat`。
-- `EEPROM_name` 必须用 `e2p`：`wifi_e2p.init` 在 `/lib/firmware/$FIRMWARE` 已存在时直接 return，若写 `MT7993_EEPROM.bin` 会命中包内自带的 7680 B 默认 blob，**跳过从 Factory 分区提取设备专属校准数据**。
-- **不要**启用 `MTK_WIFI7_FAST_NAT_SUPPORT` / `WHNAT_SUPPORT` / `CONNINFRA_APSOC` / `MTK_HWIFI_WED_SUPPORT` / `EN_HWIFI_NPU_SUPPORT`：它们会引入本树不存在的 `kmod-mediatek_hnat` / `kmod-conninfra` / `kmod-warp`。参考仓库的 `mt7987-mt7993-be3600.config` 不能照搬。
-
-### 编译后仍需实机验证
-
-CI 只能证明「编译通过、镜像里固件齐全」，不能证明「加载成功、稳定联网」。刷机后请核对：`lspci -nn` 有 `14c3:7993`/`14c3:799b`、`lsmod` 中 vendor 模块按 AUTOLOAD 61→66 全部加载、`dmesg` 无 `request_firmware` 失败与 `Unknown symbol`、`/lib/firmware/e2p` 约 `0x14a800`、`iw dev` 生成 `ra0`/`rai0`、`wifi status` 正常，以及吞吐 / 长时间稳定性。
+原仓库里的其他机型（FiberHome / Gemtek / H3C / Unionman / ZNXT / 040g-tf / 040g-mf）
+的 config 已删除；`diy-part1.sh` 里针对 H3C / AN4475-G2 的 FTTR 分支保留但不触发，
+以后换机型时可直接复用。
 
 ## 插件开关（`diy-part1.sh`）
 
 默认只开 `ADD_AIROHA_NPU` / `ADD_LUCI_APP` / `ADD_FTTR`（本机用得上），其余开关都是 `false`。
-开关须与 `configs/an7581.config` / `an7583.config` 里的 `=y` 一一对应：
+开关须与 `configs/an7581.config` 里的 `=y` 一一对应：
 
 | 开关 | 包 | 备注 |
 |---|---|---|
@@ -147,7 +107,7 @@ CI 只能证明「编译通过、镜像里固件齐全」，不能证明「加�
 升级流程：解新 tar.gz 覆盖 `src/` → 改 `PKG_VERSION` 与 `PKG_HASH` → 重新跑一次构建，
 不用改 workflow。装完之后：服务 → XxEasyMesh 看状态/日志，或直接 `http://<lan-ip>:7890/`。
 
-`ADD_FTTR` 及其子开关只在 `h3c_hm2004-du` 下生效，其余机型自动跳过。
+`ADD_FTTR` 及其子开关只在 `h3c_hm2004-du` 下生效；本仓库只做 040g-md，所以这些开关实际都是空转。
 
 ## 构建缓存（移植自 VIKINGYFY/OpenWRT-CI）
 

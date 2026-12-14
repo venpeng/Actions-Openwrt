@@ -58,10 +58,6 @@ detect_soc() {
     if grep -q '^CONFIG_TARGET_airoha_an7581=y' .config; then
       echo "an7581"; return
     fi
-    # 机型 profile 兜底：AN7583 目前只有 nokia_xg-040g-mf
-    if grep -qi 'DEVICE_nokia_xg-040g-mf' .config; then
-      echo "an7583"; return
-    fi
   fi
   echo "an7581"
 }

@@ -64,6 +64,9 @@ ADD_XXEASYMESH=true    # XxEasyMesh：预编译 aarch64 守护进程 + LuCI 界�
 # workflow 把 PROFILE 导出为环境变量，其余机型直接跳过，不白花 clone 时间。
 # ⚠ 不能默认成某个机型：warm-cache.yml 也调本脚本却不设 PROFILE、也没有
 #   仓库凭证，默认拉任一平台都会白花 clone 时间甚至认证失败。
+# ⚠ 本仓库只做 nokia_xg-040g-md-ubi（AN7581），下面所有 FTTR 分支
+#   （h3c_hm2004-du / fiberhome_an4475-g2）对 040g-md 都不会命中，
+#   保留是为了以后换机型时能直接用，不要因为"看起来用不到"而删。
 FTTR_PROFILE="${PROFILE:-none}"
 
 clone() {  # clone <url> <dir> [branch]
