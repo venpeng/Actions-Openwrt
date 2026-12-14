@@ -14,7 +14,7 @@
 | **锐捷 X60 / X60 Pro**（yuzhii0718） | `yuzhii0718/mt7986` | `sysupgrade.bin` | `build-x60.yml` |
 | **ASUS ACRH17** | ImmortalWrt `24.10` | `sysupgrade.bin` | `build-acrh17.yml` |
 | **ZTE F7005MV3** | ZWRT（中兴 ZX279133） | `squashfs-sysupgrade.bin` | `build-f7005mv3.yml` |
-| **友华 PT1500-H10 / H01**（H10 多一路电话口，其余相同） | rtl9617c-immortalwrt（Realtek RTL9617C） | `squashfs-sysupgrade.itb` | `build-pt1500-h10.yml`（H10）<br>`build-pt1500-h01.yml`（H01） |
+| **友华 PT1500-H01** | rtl9617c-immortalwrt（Realtek RTL9617C） | `squashfs-sysupgrade.itb` | `build-pt1500-h01.yml` |
 | **Nokia XG-040G-MD**（XG-PON ONU） | PonWrt（Airoha AN7581） | `squashfs-sysupgrade.itb` | `build-040g-md.yml` |
 
 > 两种产物格式不要混：`rtl9617c` 平台（PT1500 / PT1570）是 FIT 镜像 `.itb`，
@@ -48,7 +48,6 @@ znxt / h3c）在该 workflow 的 `profile` 下拉里同样可选。
 │   ├── build-x60.yml          锐捷 X60 / X60 Pro（两套源码）
 │   ├── build-acrh17.yml    ASUS ACRH17
 │   ├── build-f7005mv3.yml        ZTE F7005MV3
-│   ├── build-pt1500-h10.yml      友华 PT1500-H10
 │   ├── build-pt1500-h01.yml      友华 PT1500-H01（2.5G PON）
 │   ├── build-040g-md.yml          Nokia XG-040G-MD（Airoha AN7581）
 │   ├── cache-clean.yml           缓存清理（手动模式 + 每周轮换）
@@ -71,8 +70,8 @@ znxt / h3c）在该 workflow 的 `profile` 下拉里同样可选。
     │   ├── config/base/{zte,reference}.config
     │   ├── config/extra-packages.config
     │   └── scripts/ci/*.sh              gen-config / verify-config / cache
-    ├── pt1500-h10/
-    │   ├── configs/{pt-1500-h10,extra-packages}.config
+    ├── pt1500-h01/
+    │   ├── configs/{pt-1500-h01,extra-packages}.config
     │   ├── diy-part1.sh, diy-part2.sh
     │   ├── files/                       注入 rootfs 的文件（uci-defaults 等）
     │   └── scripts/{preflight.sh,verify-fit-boot.py}
