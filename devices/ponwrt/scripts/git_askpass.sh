@@ -2,7 +2,7 @@
 #
 # git-askpass —— 把 GitHub App 安装令牌喂给 git 的凭证助手
 #
-# 用法（build-ponwrt.yml 里已配好）：
+# 用法（build-040g-md.yml 里已配好）：
 #   install -m 700 scripts/git_askpass.sh "$RUNNER_TEMP/git-askpass"
 #   然后导出 GIT_ASKPASS=$RUNNER_TEMP/git-askpass、GIT_TERMINAL_PROMPT=0
 #

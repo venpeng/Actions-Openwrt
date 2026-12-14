@@ -12,7 +12,7 @@
 # 完全独立：各自只读自己 devices/<机型>/ 下的文件，缓存 key 也按机型隔离。
 # =============================================================
 
-name: Build PonWrt (Airoha AN758x PON)
+name: Build Nokia XG-040G-MD
 
 env:
   BUILD_ROOT: /workdir
@@ -1737,7 +1737,7 @@ jobs:
           if ! gh release view "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" \
               --title "Build Cache Backup" \
-              --notes "整体构建缓存（staging_dir/host* + tool* + .ccache）的长期备份，由 build-ponwrt / warm-cache 自动维护，请勿手动删除。" \
+              --notes "整体构建缓存（staging_dir/host* + tool* + .ccache）的长期备份，由 build-040g-md / warm-cache 自动维护，请勿手动删除。" \
               --latest=false || true
           fi
 

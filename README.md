@@ -15,7 +15,7 @@
 | **ASUS ACRH17** | ImmortalWrt `24.10` | `sysupgrade.bin` | `build-acrh17.yml` |
 | **ZTE F7005MV3** | ZWRT（中兴 ZX279133） | `squashfs-sysupgrade.bin` | `build-f7005mv3.yml` |
 | **友华 PT1500-H10 / H01**（H10 多一路电话口，其余相同） | rtl9617c-immortalwrt（Realtek RTL9617C） | `squashfs-sysupgrade.itb` | `build-pt1500-h10.yml`（H10）<br>`build-pt1500-h01.yml`（H01） |
-| **Nokia XG-040G-MD**（XG-PON ONU） | PonWrt（Airoha AN7581） | `squashfs-sysupgrade.itb` | `build-ponwrt.yml` |
+| **Nokia XG-040G-MD**（XG-PON ONU） | PonWrt（Airoha AN7581） | `squashfs-sysupgrade.itb` | `build-040g-md.yml` |
 
 > 两种产物格式不要混：`rtl9617c` 平台（PT1500 / PT1570）是 FIT 镜像 `.itb`，
 > 由 U-Boot 写 `fit` 卷；`zx279133` 平台（F7005MV3）是 UBI/squashfs 布局的 `.bin`，
@@ -50,7 +50,7 @@ znxt / h3c）在该 workflow 的 `profile` 下拉里同样可选。
 │   ├── build-f7005mv3.yml        ZTE F7005MV3
 │   ├── build-pt1500-h10.yml      友华 PT1500-H10
 │   ├── build-pt1500-h01.yml      友华 PT1500-H01（2.5G PON）
-│   ├── build-ponwrt.yml          Nokia XG-040G-MD 等 Airoha AN758x PON 机型
+│   ├── build-040g-md.yml          Nokia XG-040G-MD（Airoha AN7581）
 │   ├── cache-clean.yml           缓存清理（手动模式 + 每周轮换）
 │   └── cache-keepalive.yml       缓存保活（每 3 天，防 7 天回收）
 │
@@ -101,9 +101,8 @@ znxt / h3c）在该 workflow 的 `profile` 下拉里同样可选。
 | `build-x60.yml` | `source`（padavanonly / yuzhii0718）、`branch`、`device`（X60 / X60-Pro）、`extra_plugins`、`scope`、`cache`、`upload_release` |
 | `build-acrh17.yml` | `extra_plugins`、`upload_release` |
 | `build-f7005mv3.yml` | `extra_plugins`、`cache`、`ccache`、`upload_release` |
-| `build-pt1500-h10.yml` | `extra_plugins`、`upload_release`、`prune_release`、`build_initramfs` |
 | `build-pt1500-h01.yml` | `source_branch`（默认 master）、`extra_plugins`、`upload_release`、`prune_release`、`build_initramfs` |
-| `build-ponwrt.yml` | `source`（默认 `pbs05/ponwrt`，可选 `qwe-qaq/ponwrt`）、`branch`（默认 master）、`soc`（an7581 / an7583）、`profile`（默认 `nokia_xg-040g-md-ubi`）、`extra_plugins`（默认开启）、`prebuilt_host`、`cache`、`upload_release` 等 |
+| `build-040g-md.yml` | `branch`（默认 master）、`extra_plugins`、`scope`、`prebuilt_host`、`ignore_cache`、`upload_release`、加密加速开关（机型固定 `nokia_xg-040g-md-ubi` / `an7581`，无需选 source/soc/profile） |
 | `cache-clean.yml` | `mode`（list / rollover / prefix / all）、`prefix` |
 
 路径：**Actions → 对应 workflow → Run workflow**。

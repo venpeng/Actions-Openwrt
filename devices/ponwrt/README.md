@@ -1,7 +1,7 @@
 # PonWrt CI — Airoha AN758x PON 云编译
 
 > **本目录 = PonWrt 的定制层**（2026-12-12 从 [Actions-Ponwrt](https://github.com/venpeng/Actions-Ponwrt)
-> 的 master 迁移而来），对应 workflow 是仓库根的 `.github/workflows/build-ponwrt.yml`。
+> 的 master 迁移而来），对应 workflow 是仓库根的 `.github/workflows/build-040g-md.yml`。
 > 文中所有 `configs/`、`scripts/`、`files/`、`packages/` 路径都相对本目录（workflow 里已加
 > `devices/ponwrt/` 前缀）；与 `build-acrh17` / `build-f7005mv3` / `build-pt1500-h01` /
 > `build-x60` 互不影响。
@@ -25,7 +25,7 @@
 
 ## 输入项
 
-### `build-ponwrt.yml`
+### `build-040g-md.yml`
 
 | 输入 | 取值 | 说明 |
 |---|---|---|
@@ -41,7 +41,7 @@
 
 | 工作流 | 触发 | 作用 |
 |---|---|---|
-| `build-ponwrt.yml` | 手动 | 恢复缓存 → 编译 → 存缓存 → 轮换旧代 |
+| `build-040g-md.yml` | 手动 | 恢复缓存 → 编译 → 存缓存 → 轮换旧代 |
 | `warm-cache.yml` | 手动 / 每周一 03:17 | 预热。`soc` 和 `prebuilt_host` 都是三选一，两个都选「和」的选项 = 4 个 job 并行 |
 | `cache-keepalive.yml` | 每 3 天 | 逐条真实恢复，避开 `actions/cache` 的 7 天未访问回收 |
 | `cache-clean.yml` | 手动 / 每周一 04:20 | `rollover` 每族留最新一代 / `backup` 只清 Release 备份 / `all` 全删 |
