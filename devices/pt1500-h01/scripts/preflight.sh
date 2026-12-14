@@ -82,6 +82,25 @@ n_devcfg=$(grep -cE '^CONFIG_TARGET_rtl9617c_generic_DEVICE_[A-Za-z0-9_]+=y$' "$
 grep -q '^CONFIG_TARGET_rtl9617c_generic_DEVICE_youhua_pt1500_h01_2p5g=y$' "$CFG" \
   && ok "配置机型 = youhua_pt1500_h01_2p5g" \
   || bad "$CFG 未选中 youhua_pt1500_h01_2p5g"
+# 状态页温度增强（上游方案：toys feed 挂件 + 10_system.js 覆盖层）
+#   status-temp  → CPU 温度行，来自 rtl9617c_toys feed，依赖 luci.rtl9617c-system 与 pon 包
+#   10_system.js → PON 温度 + CPU 频率/占用 + 机型映射，整文件覆盖 LuCI 默认系统页
+# 两者分工：覆盖层只显示 PON 温度（transceiver.temperature_raw），CPU 温度交给挂件，
+# 所以覆盖层里不该出现 temperature_mC（那是 CPU 温度字段），否则同一页会有两行温度。
+grep -q '^CONFIG_PACKAGE_luci-app-rtl9617c-status-temp=y$' "$CFG" \
+  && ok "CPU 温度挂件 status-temp 已启用" \
+  || bad "$CFG 缺 luci-app-rtl9617c-status-temp（toys feed 的包没开）"
+SYSJS=files/www/luci-static/resources/view/status/include/10_system.js
+test -f "$SYSJS" \
+  && ok "状态页覆盖层 10_system.js 在位" || bad "缺 $SYSJS（PON 温度/频率不显示）"
+grep -q 'luci\.rtl9617c-pon' "$SYSJS" \
+  && ok "覆盖层读取 PON 温度（luci.rtl9617c-pon）" || bad "10_system.js 缺 PON 数据源"
+grep -q 'temperature_raw' "$SYSJS" \
+  && ok "覆盖层使用 DDMI 原始温度（s16/256）" || bad "10_system.js 未读 transceiver.temperature_raw"
+! grep -q 'temperature_mC' "$SYSJS" \
+  && ok "覆盖层不重复显示 CPU 温度（交给 status-temp）" \
+  || bad "10_system.js 也显示 CPU 温度，会与 status-temp 重复"
+
 # 主题：argon（默认）+ bootstrap 都常驻基础配置
 grep -q '^CONFIG_PACKAGE_luci-theme-argon=y$' "$CFG" \
   && grep -q '^CONFIG_PACKAGE_luci-i18n-argon-config-zh-cn=y$' "$CFG" \

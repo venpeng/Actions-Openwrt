@@ -86,6 +86,21 @@ sysupgrade -n /tmp/immortalwrt-rtl9617c-generic-youhua_pt1500_h01_2p5g-squashfs-
 默认值都是"仅在仍是出厂默认时才改"，用户动过的项不会被覆盖（`FORCE=0`，
 见 `files/etc/uci-defaults/99-pt1500-h01-fit`）。
 
+### LuCI 状态页温度
+
+「状态 → 系统」页有两处温度，来源不同、互不重复：
+
+| 显示项 | 提供者 | 数据来源 |
+|---|---|---|
+| `Temperature`（CPU） | `luci-app-rtl9617c-status-temp`（toys feed 挂件） | `luci.rtl9617c-system`，仅在 autocore 没显示温度时插入 |
+| `PON 温度` | `files/.../10_system.js` 覆盖层 | `luci.rtl9617c-pon` 的 `transceiver.temperature_raw`（DDMI，s16 / 256 °C） |
+
+型号那一行会追加 `(端口类别 , CPU 频率 , CPU 占用)`，频率取自 `cpu.current_khz`，
+占用按 load1 / 4 核折算。任一数据不可用时显示 `—`，不影响页面其他字段。
+
+覆盖层是**整文件替换** LuCI 默认的系统页 JS（源自 `xcc360/PT1570-R10-Actions`，
+上游仓库同款），luci feed 后续若改动该页结构，固件仍按这份布局显示。
+
 ---
 
 ## 5. 编译流水线（31 步）
@@ -143,7 +158,9 @@ Release 是滚动语义（tag 固定），产物名固定，重编后同名附�
 │   ├── extra-packages.config        # 额外插件清单，受 extra_plugins 开关控制
 │   └── pt-1500-h01.reference.config # menuconfig 原始导出（存档对照，不参与构建）
 ├── files/
-│   └── etc/uci-defaults/99-pt1500-h01-fit   # 首启兜底：时区 / NTP / anon_mount
+│   ├── etc/uci-defaults/99-pt1500-h01-fit   # 首启兜底：时区 / NTP / anon_mount
+│   └── www/luci-static/resources/view/status/include/10_system.js
+│                                            # 状态页覆盖层：PON 温度 + 频率 + 占用
 ├── scripts/
 │   ├── preflight.sh                # 编译前静态自检
 │   └── verify-fit-boot.py          # 产物 FIT 结构与 fit0 bootargs 校验
