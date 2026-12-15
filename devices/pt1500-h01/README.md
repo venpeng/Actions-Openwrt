@@ -30,10 +30,10 @@ H01 的默认 `DEVICE_PACKAGES`（`omcproxy`、`rtl9617c-pon-control`、`rtl9617
 | 输入 | 默认 | 说明 |
 |---|---|---|
 | `branch` | `master` | 源码分支；`auto` 等同 `master`；可手填分支/tag/SHA |
-| `soc` | `rtl9617c` | 固定 |
-| `config_file` | `auto` | 自动读取 `configs/rtl9617c.config`（并叠加 `configs/release.config`） |
 | `upload_release` | `true` | 发布到 Release |
 | `reuse_toolchain` | `true` | 命中工具链缓存则跳过 tools + toolchain 编译 |
+
+配置固定读取 `configs/rtl9617c.config`（并叠加 `configs/release.config`）；`build-pt1500-h01-toolchain.yml` 的输入为 `branch`、`force_rebuild`。
 
 ## 附加插件（`configs/rtl9617c.config`）
 

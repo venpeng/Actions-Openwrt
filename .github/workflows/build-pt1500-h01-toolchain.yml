@@ -24,13 +24,6 @@ on:
         description: '源码分支（默认 master；auto 等同 master；也可手填其它分支/tag/SHA）'
         required: false
         default: 'master'
-      soc:
-        description: 'SoC 平台'
-        required: true
-        default: 'rtl9617c'
-        type: choice
-        options:
-          - rtl9617c
       force_rebuild:
         description: '强制重编（忽略已有缓存）'
         required: true
@@ -49,7 +42,7 @@ env:
   # 固定使用 immortalwrt 源码树
   REPO_URL: https://github.com/crysister/rtl9617c-immortalwrt
   REPO_BRANCH: ${{ (github.event.inputs.branch && github.event.inputs.branch != 'auto') && github.event.inputs.branch || 'master' }}
-  SOC: ${{ github.event.inputs.soc || 'rtl9617c' }}
+  SOC: rtl9617c
   FORCE_REBUILD: ${{ github.event.inputs.force_rebuild || 'false' }}
   TZ: Asia/Shanghai
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -72,15 +65,10 @@ jobs:
         echo "工具链编译参数"
         echo "=========================================="
         echo "源码    : ${REPO_URL} (${REPO_BRANCH})"
-        echo "基准 SoC: ${SOC}"
         echo "强制重编: ${FORCE_REBUILD}"
         echo "当前分支: ${GITHUB_REF_NAME}"
         echo "Runner  : $(lsb_release -ds 2>/dev/null || echo unknown)"
         echo "=========================================="
-        case "${SOC}" in
-          rtl9617c) ;;
-          *) echo "::error::不支持的 SoC: ${SOC}"; exit 1 ;;
-        esac
         if [ ! -e "devices/pt1500-h01/configs/${SOC}.config" ]; then
           echo "::error::找不到 devices/pt1500-h01/configs/${SOC}.config —— 无法确定 GCC 版本"
           exit 1
@@ -287,7 +275,6 @@ jobs:
           echo "| 项目 | 值 |"
           echo "|---|---|"
           echo "| 指纹 | \`${{ steps.tc.outputs.fingerprint }}\` |"
-          echo "| 基准 SoC | \`${SOC}\` |"
           if [ "${{ steps.check.outputs.need_build }}" = "true" ]; then
             echo "| 是否重新编译 | 是 |"
             echo "| 编译耗时 | ${{ steps.build.outputs.elapsed }} 秒 |"

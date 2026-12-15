@@ -17,17 +17,6 @@ on:
         description: '源码分支（默认 master；auto 等同 master；也可手填其它分支/tag/SHA）'
         required: false
         default: 'master'
-      soc:
-        description: 'SoC 平台'
-        required: true
-        default: 'rtl9617c'
-        type: choice
-        options:
-          - rtl9617c
-      config_file:
-        description: '使用的配置文件（一般留 auto）'
-        required: false
-        default: 'auto'
       upload_release:
         description: '发布到 Release'
         required: true
@@ -63,10 +52,9 @@ env:
   DIY_P1_SH: devices/pt1500-h01/diy-part1.sh
   DIY_P2_SH: devices/pt1500-h01/diy-part2.sh
 
-  SOC: ${{ github.event.inputs.soc || 'rtl9617c' }}
   # 固定单机型 PT1500-H01
+  SOC: rtl9617c
   PROFILE: youhua_pt1500_h01_2p5g
-  CONFIG_NAME: ${{ github.event.inputs.config_file || 'auto' }}
 
   UPLOAD_BIN_DIR: false
   UPLOAD_FIRMWARE: true
@@ -102,14 +90,8 @@ jobs:
         echo "Branch    : ${REPO_BRANCH}"
         echo "SoC       : ${SOC}"
         echo "Profile   : ${PROFILE}"
-        echo "Config    : ${CONFIG_NAME}"
         echo "Runner    : $(lsb_release -ds 2>/dev/null || echo unknown)"
         echo "=========================================="
-        # 仅支持 rtl9617c + 固定机型 PT1500-H01
-        if [ "${SOC}" != "rtl9617c" ]; then
-          echo "::error::未知 SoC: ${SOC}（只支持 rtl9617c）"
-          exit 1
-        fi
         if [ "${PROFILE}" != "youhua_pt1500_h01_2p5g" ]; then
           echo "::error::本 workflow 固定机型 youhua_pt1500_h01_2p5g，当前: ${PROFILE}"
           exit 1
@@ -161,30 +143,16 @@ jobs:
 
     - name: Load custom configuration
       run: |
-        # 配置加载优先级：
-        #   1) configs/<profile>.config   按机型的精细配置（自己调过就用这个）
-        #   2) configs/<soc>.config       rtl9617c 官方全量配置，机型由下一步收敛
-        #   3) .config                    workspace 根目录的兜底
-        CFG=""
+        CFG="devices/pt1500-h01/configs/${SOC}.config"
         CFG_DIR="devices/pt1500-h01/configs"
-        if [ "$CONFIG_NAME" = "auto" ]; then
-          if [ -e "${CFG_DIR}/${PROFILE}.config" ]; then
-            CFG="${CFG_DIR}/${PROFILE}.config"
-          else
-            CFG="${CFG_DIR}/${SOC}.config"
-          fi
-        elif [ -n "$CONFIG_NAME" ]; then
-          CFG="$CONFIG_NAME"
-        fi
-
-        if [ -n "$CFG" ] && [ -e "$CFG" ]; then
+        if [ -e "$CFG" ]; then
           cp "$CFG" openwrt/.config
           echo "✅ 已加载配置: $CFG"
         elif [ -e "$CONFIG_FILE" ] && [ "$(wc -l < "$CONFIG_FILE")" -gt 5 ]; then
           cp "$CONFIG_FILE" openwrt/.config
-          echo "✅ 已加载配置: $CONFIG_FILE（configs/ 下没有 ${CFG}）"
+          echo "✅ 已加载配置: $CONFIG_FILE（${CFG} 不存在）"
         else
-          echo "::error::找不到任何可用的配置（${CFG_DIR}/${PROFILE}.config、${CFG_DIR}/${SOC}.config、.config 都不存在）"
+          echo "::error::找不到任何可用的配置（${CFG}、${CONFIG_FILE} 都不存在）"
           exit 1
         fi
 
