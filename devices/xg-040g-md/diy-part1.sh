@@ -10,9 +10,6 @@ echo "拉取可选插件 (diy-part1.sh)"
 echo "=========================================="
 PKG_DIR="package/custom"
 mkdir -p "$PKG_DIR"
-# 本 CI 仓库根目录（脚本随 checkout 一起下来，workflow 用绝对路径调用）
-# 预编译 / 本地维护的包放在 packages/ 下，由下面 ADD_XXEASYMESH 那段拷进 package/custom。
-REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
 # ---------------------------------------------------------
 # 插件开关
 # ⚠ 关掉某个开关，defconfig 会把 config 里对应的 =y 静默剔除 —— 两处必须一起改。
@@ -46,10 +43,6 @@ ADD_LUCI_APP=true       # qwe-qaq/luci-app 仓库（monorepo）
                         #   │  ★仅 an4475-g2 的 config =y：灯位是这块板的 PCA9555 脚位
                         #   └─ luci-app-fttr-bootsel 开机选 FTTR 开/关（系统 → fttr状态）
                         #      ★仅 h3c_hm2004-du 的 config =y：改写 U-Boot env 切 FIT 配置
-ADD_XXEASYMESH=true    # XxEasyMesh：预编译 aarch64 守护进程 + LuCI 界面
-                        #   源是本仓库 packages/xxeasymesh 与 packages/luci-app-xxeasymesh
-                        #   （不走 git clone：上游只发 tar.gz，没有源码仓）
-                        #   ⚠ 二进制 7.4 MiB，rootfs 会实打实变大，机型上装不下就关掉
 # 以下开关可被环境变量覆盖（: ${VAR:=默认}）；选「不拉仓库」时 workflow 注入 ADD_FTTR=false
 : "${ADD_FTTR:=false}"      # FTTR 全家桶总开关 ★H3C / AN4475 两平台专用；040g-md 不支持 FTTR，默认关
 : "${ADD_FMCS:=true}"       # h3c-fmcs：Micro-OLT FPGA 内核驱动（kmod-h3c-fmcs）★仅 HM2004-DU
@@ -108,34 +101,6 @@ if [ "$ADD_LUCI_APP" = "true" ]; then
     echo "✅ 已拷贝: $p  (版本 $(grep -m1 '^PKG_VERSION' "$PKG_DIR/$p/Makefile" 2>/dev/null | sed 's/PKG_VERSION:=//'))"
   done
   rm -rf "$LUCI_APP_TMP"
-fi
-
-# =========================================================
-# XxEasyMesh —— 预编译 aarch64 包（守护进程 + LuCI 界面）
-#
-# 上游只发 xxeasymesh-<ver>-aarch64.tar.gz，没有源码仓，所以这里不 clone：
-# 解包后的内容随本仓库走（packages/xxeasymesh、packages/luci-app-xxeasymesh），
-# 整目录拷进 package/custom。目录名即包名（luci.mk 用 $(notdir $(CURDIR))），不能改名。
-# 对应 configs/*.config 里的 CONFIG_PACKAGE_xxeasymesh / luci-app-xxeasymesh =y。
-# =========================================================
-if [ "$ADD_XXEASYMESH" = "true" ]; then
-  for p in xxeasymesh luci-app-xxeasymesh; do
-    SRC="$REPO_DIR/packages/$p"
-    if [ ! -f "$SRC/Makefile" ]; then
-      echo "::error::$SRC/Makefile 不存在（仓库里没带 packages/$p？）"
-      exit 1
-    fi
-    rm -rf "$PKG_DIR/$p"
-    cp -a "$SRC" "$PKG_DIR/$p"
-    echo "✅ 已拷贝: $p  (版本 $(grep -m1 '^PKG_VERSION' "$PKG_DIR/$p/Makefile" 2>/dev/null | sed 's/PKG_VERSION:=//'))"
-  done
-
-  # 预编译二进制是本包唯一的实体产物，缺了就是空壳包 —— 早点报错，别等镜像组装
-  if [ ! -f "$PKG_DIR/xxeasymesh/src/xxeasymeshd" ]; then
-    echo "::error::packages/xxeasymesh/src/xxeasymeshd 缺失，XxEasyMesh 装不进固件"
-    exit 1
-  fi
-  echo "   xxeasymeshd: $(du -h "$PKG_DIR/xxeasymesh/src/xxeasymeshd" | cut -f1)"
 fi
 
 # =========================================================
@@ -522,8 +487,8 @@ if [ -n "$(ls -A "$PKG_DIR" 2>/dev/null)" ]; then
       *)               echo "$1" ;;
     esac
   }
-  # 目录名和 PKG_NAME 毫无关系时（l1parser → ucode-mod-l1parser、
-  # mt_wifi7 → kmod-mt_wifi7），按目录名猜包名必然误报。
+  # 目录名和 PKG_NAME 毫无关系时（l1parser → ucode-mod-l1parser），
+  # 按目录名猜包名必然误报。
   # .packageinfo 每段都带 "Source: <相对目录>"，按目录反查是唯一可靠的判据。
   pkg_by_source() {
     awk -v src="$1" '

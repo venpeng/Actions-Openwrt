@@ -78,7 +78,6 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
         ├── configs/{an7581,nokia_xg-040g-md-ubi,extra-packages}.config   1 个机型
         ├── diy-part1.sh, diy-part2.sh
         ├── files/                       注入 rootfs 的文件
-        ├── packages/                    仓库自带包（xxeasymesh 等）
         └── scripts/                     缓存 / 板级 patch / 预编译准备
 ```
 

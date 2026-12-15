@@ -3,23 +3,22 @@
 #
 
 # 输出示例：
-#   CPU: 58.7°C, WiFi: 46.0°C 48.0°C, PON: 48.5°C ↑2.41 ↓-21.30 dBm 12.50 mA 3.30 V
+#   CPU: 58.7°C, PON: 48.5°C ↑2.41 ↓-21.30 dBm 12.50 mA 3.30 V
 
-IEEE_PATH="/sys/class/ieee80211"
 THERMAL_PATH="/sys/class/thermal"
 
 # 是否在「温度」行附带 PON 光功率 / 偏置电流 / 电压。
 # 1 = 附带（一行显示全套）；0 = 只显示温度。
 # 注意：本仓库同时启用了 luci-app-pon-status 卡片（表格形式，每指标一行，
 # 还含收发光/电流/电压），两者会重复显示同一组数值。
-# 默认设为 0 —— 温度行只给三个温度，光功率交给卡片看，界面更清爽。
+# 默认设为 0 —— 温度行只给 CPU / PON 两个温度，光功率交给卡片看，界面更清爽。
 SHOW_PON_OPTICS=0
 
 # ---------------------------------------------------------------- 工具
 # 毫摄氏度 → "58.7°C"
 fmt_c() { [ -r "$1" ] && awk '{printf("%.1f°C", $0 / 1000)}' "$1" 2>/dev/null; }
 
-# 浮点字符串 → 保留 1 位小数（与 CPU/WiFi 的 %.1f 保持一致）
+# 浮点字符串 → 保留 1 位小数（与 CPU 温度的 %.1f 保持一致）
 f1() { [ -n "$1" ] && awk -v v="$1" 'BEGIN { printf("%.1f", v) }' 2>/dev/null; }
 
 # 浮点字符串 → 保留 2 位小数（功率/电流/电压）
@@ -60,16 +59,6 @@ if [ -r "$THERMAL_PATH/thermal_zone0/temp" ]; then
 	cpu_temp="$(fmt_c "$THERMAL_PATH/thermal_zone0/temp")"
 fi
 
-# WiFi 温度（mt76 / MT7916）
-# mt76 的 hwmon 可能挂在 phy*/hwmon* 或 phy*/device/hwmon/hwmon*，两种都试
-wifi_temp=""
-for p in "$IEEE_PATH"/phy*/hwmon*/temp1_input \
-         "$IEEE_PATH"/phy*/device/hwmon/hwmon*/temp1_input; do
-	[ -r "$p" ] || continue
-	t="$(fmt_c "$p")"
-	[ -n "$t" ] && wifi_temp="${wifi_temp:+$wifi_temp }$t"
-done
-
 # PON 光模块
 pon_temp="" pon_tx="" pon_rx="" pon_bias="" pon_volt=""
 if [ -n "$PON_JSON" ]; then
@@ -86,7 +75,6 @@ fi
 out=""
 
 [ -n "$cpu_temp" ] && out="CPU: $cpu_temp"
-[ -n "$wifi_temp" ] && out="${out:+$out, }WiFi: $wifi_temp"
 
 if [ -n "$pon_temp" ]; then
 	pon="PON: ${pon_temp}°C"

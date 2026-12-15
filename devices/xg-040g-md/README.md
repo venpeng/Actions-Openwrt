@@ -2,7 +2,7 @@
 
 > **本目录 = Nokia XG-040G-MD 的定制层**（2026-12-12 从 [Actions-Ponwrt](https://github.com/venpeng/Actions-Ponwrt)
 > 的 master 迁移而来，上游源码为 `pbs05/ponwrt`），对应 workflow 是仓库根的 `.github/workflows/build-040g-md.yml`。
-> 文中所有 `configs/`、`scripts/`、`files/`、`packages/` 路径都相对本目录（workflow 里已加
+> 文中所有 `configs/`、`scripts/`、`files/` 路径都相对本目录（workflow 里已加
 > `devices/xg-040g-md/` 前缀）；与 `build-acrh17` / `build-f7005mv3` / `build-pt1500-h01` /
 > `build-x60` 互不影响。
 
@@ -69,7 +69,6 @@
 | 开关 | 包 | 备注 |
 |---|---|---|
 | `ADD_AIROHA_NPU` | `luci-app-airoha-npu` | NPU 卸载 / CPU 频率 / Frame Engine / PPE 流表 |
-| `ADD_XXEASYMESH` | `xxeasymesh` + `luci-app-xxeasymesh` | 预编译 aarch64 二进制，rootfs +7.4 MiB；不走 clone，包在本仓库 `packages/` |
 | `ADD_LUCI_APP` | `luci-app-natmode`、`luci-app-pon-status`、`luci-app-igmpproxy` | NAT 类型三选一、PON 光模块卡片、IGMP Proxy 组播代理 Web 界面 |
 | `ADD_FLUENT` | `luci-theme-fluent` | 与 `argon` / `bootstrap` 可共存 |
 | `ADD_PASSWALL` | `luci-app-passwall` + `xray-core` / `sing-box` | 新版 passwall 把内核做成按需安装，config 里另开了两个 feeds 现成的 |
@@ -91,22 +90,6 @@
 （`mosdns` / `smartdns` / `xray-core` / `sing-box` / `tailscale`）feeds 里已有同名包，
 第三方源再拉一份会让索引里出现两个同名 `Package`，`package-metadata` 按扫描顺序挑一个、
 行为不可预期。所以脚本只拷 luci 前端，本体一律用 feeds 的。
-
-**XxEasyMesh（`ADD_XXEASYMESH`）不走 clone。** 上游只发 `xxeasymesh-<ver>-aarch64.tar.gz`，
-没有源码仓，所以解包后的内容直接提交在本仓库：
-
-| 位置 | 内容 |
-|---|---|
-| `packages/xxeasymesh/src/xxeasymeshd` | Go 静态二进制，7.4 MiB，sha256 = `PKG_HASH` |
-| `packages/xxeasymesh/src/xxeasymesh.{init,config}` | procd 启动脚本 / 默认 UCI（`enabled=1`，Web 监听 `0.0.0.0:7890`） |
-| `packages/xxeasymesh/src/xxeasymesh-join-ap.sh` | LuCI 里「转 AP 代理」调的 helper |
-| `packages/xxeasymesh/src/vendors/*.json` | EasyMesh 厂商参数（MTK turnkey / H3C HL202） |
-| `packages/luci-app-xxeasymesh/` | LuCI 视图 + `rpcd/xxeasymesh` + 菜单 / ACL |
-
-`diy-part1.sh` 只做 `cp -a` 到 `package/custom/`；`Makefile` 的 `Build/Prepare` 会核对
-`xxeasymeshd` 的 sha256、并在非 aarch64 架构上直接失败（预编译产物编不出别的架构）。
-升级流程：解新 tar.gz 覆盖 `src/` → 改 `PKG_VERSION` 与 `PKG_HASH` → 重新跑一次构建，
-不用改 workflow。装完之后：服务 → XxEasyMesh 看状态/日志，或直接 `http://<lan-ip>:7890/`。
 
 `ADD_FTTR` 及其子开关只在 `h3c_hm2004-du` 下生效；本仓库只做 040g-md，所以这些开关实际都是空转。
 
@@ -175,10 +158,10 @@ golang 和 rust 每轮都在从源码自举。
 | 位置 | 做了什么 |
 |---|---|
 | `files/sbin/cpuusage` + `scripts/patch-luci-cpuusage.sh` | 概览页 CPU 行改为 `USR: 2% SYS: 1% · CPU0 3% CPU1 0%…`（两次 `/proc/stat` 采差值，USR=`user+nice`、SYS=`system+irq+softirq`）。补丁只换 `popen()` 里一个命令字符串，前端和 ACL 都不动；任一环节失败只 warning，构建不受影响 |
-| `files/sbin/tempinfo` | 概览页温度行：CPU / WiFi / PON 三个温度。顶部 `SHOW_PON_OPTICS=1` 可附带收发光/电流/电压（默认 0，因为 `luci-app-pon-status` 卡片已经完整展示，重复） |
-| `diy-part2.sh` | 默认时区 `Asia/Shanghai`、5G 国家码 `CN` / 信道 `auto` / 频宽 `HE160`（不支持时回落到 `HE80`）；固件版本信息保持源码默认，不追加作者与构建时间 |
+| `files/sbin/tempinfo` | 概览页温度行：CPU / PON 两个温度。顶部 `SHOW_PON_OPTICS=1` 可附带收发光/电流/电压（默认 0，因为 `luci-app-pon-status` 卡片已经完整展示，重复） |
+| `diy-part2.sh` | 默认时区 `Asia/Shanghai`；固件版本信息保持源码默认，不追加作者与构建时间 |
 | `configs/extra-packages.config` | 额外插件清单：一行一个 `CONFIG_符号=值`，由 workflow 装配 `.config` 时逐条写入。加减插件只改这个文件，workflow 不用动。开关 `extra_plugins=false` 时不是「跳过」，而是逐条写成 `# ... is not set` |
-| `files/etc/uci-defaults/` | 首启强制刷时区与无线参数的兜底脚本 |
+| `files/etc/uci-defaults/` | 首启强制刷时区的兜底脚本 |
 
 ### 额外插件（`configs/extra-packages.config`）
 
