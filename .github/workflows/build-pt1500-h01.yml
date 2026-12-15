@@ -1,45 +1,74 @@
-name: Build YouHua PT1500-H01
+#
+# 基于 P3TERX/Actions-OpenWrt 模板改造，默认源码 crysister/rtl9617c-immortalwrt（Realtek RTL9617C Taurus PON）
+#
+# File: .github/workflows/build-pt1500-h01.yml
+# Description: Build RTL9617C OpenWrt (Realtek Taurus 10G-PON) using GitHub Actions
+#
+# This is free software, licensed under the MIT License.
+#
 
-# ================================================================
-# P3TERX/AN758X 模板风格的极简云编译：
-#   仓库只放"定制层"（devices/pt1500-h01/diy-part1/2 + configs/ + files/ + scripts/），
-#   workflow 在 runner 上克隆上游源码 → 注入 → 配置 → 编译 → 发布。
-# ================================================================
+name: Build YouHua PT1500-H01 (RTL9617C OpenWrt)
 
 on:
+  repository_dispatch:
   workflow_dispatch:
     inputs:
-      source_branch:
-        description: '上游分支（默认 master；要编上游其它分支就填分支名）'
+      source:
+        description: '编译源码仓库'
+        required: true
+        default: 'crysister/rtl9617c-immortalwrt'
+        type: choice
+        options:
+          - crysister/rtl9617c-immortalwrt
+          - lyq1996/rtl9617c-openwrt
+          - fork
+      branch:
+        description: '源码分支（auto=按 source 自动匹配：crysister→master，lyq1996→refactor；也可手填覆盖）'
         required: false
-        default: 'master'
-        type: string
+        default: 'auto'
+      soc:
+        description: 'SoC 平台'
+        required: true
+        default: 'rtl9617c'
+        type: choice
+        options:
+          - rtl9617c
+      profile:
+        description: '机型（常用机型直接选；all=全部机型）'
+        required: true
+        default: 'youhua_pt1500_h01_2p5g'
+        type: choice
+        options:
+          # ---- rtl9617c（crysister / lyq1996 两源码都支持）----
+          - youhua_pt1500_h01_2p5g
+          - youhua_pt1500_h10_2p5g
+          - youhua_pt1570_h10_cu_2p5g
+          - tianyi_tyfza1_2p5g
+          - tianyi_tyfca1_2p5g
+          - youhua_pt1570_r10_4ge
+          - tianyi_tyfza1_4ge
+          - tianyi_tyfza1_2p5g_asic
+          - tianyi_tyfza1_4ge_asic
+          # ---- 全部 ----
+          - all
+      profile_custom:
+        description: '机型（自定义，填了则覆盖上面的选择；一般留空）'
+        required: false
+        default: ''
+      config_file:
+        description: '使用的配置文件（一般留 auto）'
+        required: false
+        default: 'auto'
       upload_release:
-        description: '发布到 GitHub Release（按机型固定 tag，滚动覆盖）'
+        description: '发布到 Release'
         required: true
         default: 'true'
         type: choice
         options:
           - 'true'
           - 'false'
-      prune_release:
-        description: '上传后清理该 Release 里不属于本次产物的旧附件（只保留最新一次编译结果）'
-        required: true
-        default: 'true'
-        type: choice
-        options:
-          - 'true'
-          - 'false'
-      build_initramfs:
-        description: '同时构建 initramfs 恢复镜像（救砖用，会多编一次内核，约 +8 分钟）'
-        required: true
-        default: 'false'
-        type: choice
-        options:
-          - 'false'
-          - 'true'
-      extra_plugins:
-        description: '编译额外插件（清单：devices/pt1500-h01/configs/extra-packages.config）'
+      reuse_toolchain:
+        description: '复用工具链（工具链没变就直接沿用缓存，省 20~40 分钟）'
         required: true
         default: 'true'
         type: choice
@@ -47,649 +76,798 @@ on:
           - 'true'
           - 'false'
 
-permissions:
-  contents: write
-
-concurrency:
-  group: pt1500-h01-${{ github.ref }}
-  cancel-in-progress: false
+# =========================================================
+# 机型表（与上面 profile 下拉的 options 一一对应，改机型时两处一起改）
+#
+#   rtl9617c/generic —— lyq1996 / crysister 两源码都支持（9 个）:
+#     youhua_pt1500_h10_2p5g   （友华 PT1500-H10 2.5G，含原生 FXS 电话口）
+#     youhua_pt1500_h01_2p5g   （友华 PT1500-H01 2.5G，无电话口）
+#     youhua_pt1570_h10_cu_2p5g（友华 PT1570-H10-CU 2.5G，Wi-Fi 6 + WFO）
+#     tianyi_tyfza1_2p5g       （天邑 TYFZA1 2.5G FPGA，Wi-Fi 6 + WFO + FXS）
+#     tianyi_tyfca1_2p5g       （天邑 TYFCA1 2.5G GPON ONT / RTL9607DM，新机型）
+#     youhua_pt1570_r10_4ge    （友华 PT1570-R10 4GE，Wi-Fi 6 + WFO）
+#     tianyi_tyfza1_4ge        （天邑 TYFZA1 4GE FPGA 版）
+#     tianyi_tyfza1_2p5g_asic  （天邑 TYFZA1 2.5G ASIC / UMM1001M 版）
+#     tianyi_tyfza1_4ge_asic   （天邑 TYFZA1 4GE ASIC / UMM1001M 版）
+#
+#   说明：2026-12 上游两边机型表已对齐。旧版只有 crysister/immortalwrt 提供的
+#   4GE / ASIC 三个机型，lyq1996/refactor 已在 12-06 补齐，故不再区分源码限制。
+#
+# ⚠ 上游新增机型时，这里、profile.options 和下面的 ALLOWED 都要补，
+#   否则下拉里选不到 / 校验会被拒。
+# =========================================================
 
 env:
-  DEBIAN_FRONTEND: noninteractive
-  FORCE_UNSAFE_CONFIGURE: 1
   BUILD_ROOT: /workdir
-  REPO_URL: https://github.com/crysister/rtl9617c-immortalwrt.git
-  # 上游分支：默认 master（取最新提交），表单里可改成上游其它分支
-  REPO_BRANCH: ${{ github.event.inputs.source_branch || 'master' }}
-  # 每次实际用到的 commit 会写进 SOURCE_HASH / build-info，便于事后追溯。
-  # 单机型：机型由 configs/pt-1500-h01.config 选中（DEVICE_youhua_pt1500_h01_2p5g=y）；
-  # 这里的 TARGET_MODEL 只用于产物命名 / 过滤 / Release，diy-part2 会校验两者一致。
-  TARGET_MODEL: youhua_pt1500_h01_2p5g
-  # 注意：必须用 inputs.*（布尔上下文）。github.event.inputs.* 是字符串，
-  # 字符串 'true' == true 在 GitHub 表达式里按数值比较（'true'->NaN）恒为 false，
-  # 曾导致 Release 步骤永远被 skip。
-  UPLOAD_RELEASE: ${{ github.event.inputs.upload_release == 'true' && 'true' || 'false' }}
-  # Release 是"滚动"语义（tag 固定），产物名不带时间戳，同名附件直接覆盖。
-  # prune 仍保留：用来清理历史上带时间戳命名遗留的旧附件，平时跑起来是空操作。
-  PRUNE_RELEASE: ${{ github.event.inputs.prune_release == 'true' && 'true' || 'false' }}
-  # 默认不编 initramfs-recovery：它要单独再编一遍内核，约多花 8 分钟。
-  # 需要救砖镜像时在 Run workflow 里勾上即可。
-  BUILD_INITRAMFS: ${{ github.event.inputs.build_initramfs == 'true' && 'true' || 'false' }}
-  # 额外插件开关 -> diy-part2.sh 的 EXTRA_PLUGINS。
-  # 只有明确填 'false' 才关闭；留空/其它值一律按 'true' 处理（默认编插件）。
-  EXTRA_PLUGINS: ${{ github.event.inputs.extra_plugins == 'false' && 'false' || 'true' }}
-  # ccache：命中后 kernel / 用户态包基本不用重编，是最省时间的一层缓存。
-  # 目录由 rules.mk 决定：CONFIG_CCACHE_DIR 为空 -> $(TOPDIR)/.ccache，
-  # 也就是 <源码根>/.ccache（不是 staging_dir）。下面三处都缓存，兜住上游改默认值。
-  CCACHE_MAXSIZE: 1200M
-  CCACHE_COMPRESS: 'true'
-  CCACHE_NOHASHDIR: 'true'
-  TZ: Asia/Shanghai
+  # 默认走 crysister/rtl9617c-immortalwrt（ImmortalWrt 树）；lyq1996 为原生树；fork 指自己的镜像
+  SOURCE: ${{ github.event.inputs.source || 'crysister/rtl9617c-immortalwrt' }}
+  REPO_URL: ${{ github.event.inputs.source == 'fork' && 'https://github.com/jsntit/rtl9617c-openwrt' || (github.event.inputs.source == 'lyq1996/rtl9617c-openwrt' && 'https://github.com/lyq1996/rtl9617c-openwrt' || 'https://github.com/crysister/rtl9617c-immortalwrt') }}
+  REPO_BRANCH: ${{ (github.event.inputs.branch && github.event.inputs.branch != 'auto') && github.event.inputs.branch || (github.event.inputs.source == 'lyq1996/rtl9617c-openwrt' && 'refactor' || 'master') }}
 
+  FEEDS_CONF: ''
+  CONFIG_FILE: devices/pt1500-h01/.config
+  DIY_P1_SH: devices/pt1500-h01/diy-part1.sh
+  DIY_P2_SH: devices/pt1500-h01/diy-part2.sh
+
+  SOC: ${{ github.event.inputs.soc || 'rtl9617c' }}
+  # 机型：下拉选择优先，profile_custom 填了则覆盖（用于 all 之外的临时机型）
+  PROFILE: ${{ github.event.inputs.profile_custom || github.event.inputs.profile || 'youhua_pt1500_h01_2p5g' }}
+  CONFIG_NAME: ${{ github.event.inputs.config_file || 'auto' }}
+
+  UPLOAD_BIN_DIR: false
+  UPLOAD_FIRMWARE: true
+  UPLOAD_RELEASE: ${{ github.event.inputs.upload_release || 'true' }}
+  # 复用工具链：true = 工具链没变就吃缓存（默认）；false = 忽略缓存强制重编工具链
+  REUSE_TOOLCHAIN: ${{ github.event.inputs.reuse_toolchain || 'true' }}
+
+  TZ: Asia/Shanghai
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+
+# GITHUB_TOKEN 权限显式声明：本仓库默认是 read（新建仓库的 GitHub 默认值），
+# 不写这一段的话 release 上传会报 Resource not accessible by integration。
+permissions:
+  contents: write   # 建 release / 传 assets / 打 tag
+  actions: write    # 删除旧 workflow run
 jobs:
   build:
+    # rtl9617c-immortalwrt 走 ImmortalWrt 主线（内核 6.18），用 24.04 而非模板默认的 22.04：
+    # 22.04 的 gcc-11 / python3.10 编 6.18 内核与新版 host 工具时会踩坑
     runs-on: ubuntu-24.04
-    timeout-minutes: 480
 
     steps:
-      - name: Checkout build assets
-        uses: actions/checkout@v5
+    - name: Checkout
+      uses: actions/checkout@main
 
-      - name: Normalize line endings (CRLF -> LF)
-        run: |
-          set -eu
-          n=0
-          while IFS= read -r -d '' f; do
-            if grep -q $'\r' "$f" 2>/dev/null; then
-              sed -i 's/\r$//' "$f"
-              n=$((n+1))
-            fi
-          done < <(find "$GITHUB_WORKSPACE" -name .git -prune -o -type f \
-              \( -name '*.sh' -o -name '*.py' -o -name '*.mk.inc' -o -name '*.mk' \
-                 -o -name '*.c' -o -name '*.h' -o -name '*.uc' \
-                 -o -name '*.dts' -o -name '*.dtsi' -o -name '*.patch' \
-                 -o -path '*/files/etc/*' \) -print0)
-          echo "LINE_ENDING_OK normalized=$n"
-
-      # =========================================================
-      # 1. 释放磁盘 + 编译环境（合并原两步）
-      # =========================================================
-      - name: Free disk space & install build dependencies
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-                      /usr/local/share/boost /usr/share/swift
-          sudo docker image prune --all --force 2>/dev/null || true
-          sudo apt-get clean
-          sudo swapoff -a 2>/dev/null || true
-          sudo rm -f /swapfile
-          sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile
-          sudo mkswap /swapfile && sudo swapon /swapfile
-
-          sudo apt-get update -yqq
-          # 依赖清单与旧仓库一致（已在 ubuntu-24.04 跑通）
-          sudo apt-get install -y --no-install-recommends \
-            asciidoc autoconf automake autopoint binutils bison build-essential \
-            bzip2 ccache clang clang-18 cmake cpio curl device-tree-compiler flex gawk \
-            gettext git g++-multilib gcc-multilib gperf help2man intltool \
-            libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev \
-            libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
-            libtool libyaml-dev lld lld-18 llvm llvm-18 ninja-build p7zip-full patch pkgconf \
-            python3 python3-docutils python3-pip python3-ply python3-pyelftools \
-            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
-            uglifyjs unzip wget xmlto xxd zlib1g-dev zstd
-          # rtl9617c-pon-control 的 OMCI 部分用 Rust 编译（新上游 feed 的
-          # submodule），需要 cargo + aarch64-unknown-linux-musl target。
-          if ! command -v cargo >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-              | sh -s -- -y --profile minimal
-            . "$HOME/.cargo/env"
+    - name: 环境自检
+      run: |
+        echo "=========================================="
+        echo "RTL9617C OpenWrt 构建参数"
+        echo "=========================================="
+        echo "Source    : ${SOURCE} (${REPO_URL})"
+        echo "Branch    : ${REPO_BRANCH}"
+        echo "SoC       : ${SOC}"
+        echo "Profile   : ${PROFILE}"
+        echo "Config    : ${CONFIG_NAME}"
+        echo "Runner    : $(lsb_release -ds 2>/dev/null || echo unknown)"
+        echo "=========================================="
+        # 机型必须属于所选 SoC，否则后面 defconfig 会静默剔除 TARGET_DEVICE
+        case "${SOC}" in
+          rtl9617c) ALLOWED="youhua_pt1500_h10_2p5g youhua_pt1500_h01_2p5g youhua_pt1570_h10_cu_2p5g tianyi_tyfza1_2p5g tianyi_tyfca1_2p5g youhua_pt1570_r10_4ge tianyi_tyfza1_4ge tianyi_tyfza1_2p5g_asic tianyi_tyfza1_4ge_asic all" ;;
+          *) echo "::error::未知 SoC: ${SOC}（只支持 rtl9617c）"; exit 1 ;;
+        esac
+        ok=0
+        for d in $ALLOWED; do [ "$d" = "${PROFILE}" ] && ok=1 && break; done
+        if [ "$ok" != "1" ]; then
+          echo "::error::profile '${PROFILE}' 不属于 ${SOC}，可选：$ALLOWED"
+          exit 1
+        fi
+        # 旧版只有 crysister/immortalwrt 定义了 4GE / ASIC 三个 TYFZA1 变体，
+        # 曾在此拦截 lyq1996/openwrt 上的误选。2026-12-06 起 lyq1996/refactor
+        # 已补齐这三个机型（与 crysister 机型表对齐），该限制已取消。
+        # 保留空列表占位：若将来某机型再次只被单个源码支持，填回即可复用这段检查。
+        # fork 由用户自己保证设备表，始终不做限制。
+        IMMORTAL_ONLY=""
+        for d in $IMMORTAL_ONLY; do
+          if [ "$d" = "${PROFILE}" ] && [ "${SOURCE}" != "crysister/rtl9617c-immortalwrt" ] && [ "${SOURCE}" != "fork" ]; then
+            echo "::error::机型 ${PROFILE} 当前源码 ${SOURCE} 无此设备定义。请切换 source 或改用其他机型"
+            exit 1
           fi
-          if command -v rustup >/dev/null 2>&1; then
-            rustup target add aarch64-unknown-linux-musl
+        done
+
+    - name: 编译环境准备
+      # 与 Toolchain Builder 共用同一个 composite action，避免 apt 依赖列表两处各写一份
+      uses: ./devices/pt1500-h01/.github/actions/build-env
+      with:
+        tz: ${{ env.TZ }}
+
+    - name: Clone source code
+      working-directory: /workdir
+      run: |
+        df -hT $PWD
+        git clone --single-branch -b "$REPO_BRANCH" "$REPO_URL" openwrt
+        ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
+        cd openwrt
+        echo "上游提交: $(git rev-parse --short HEAD)"
+        git log -1 --pretty=format:'  日期: %ci%n  标题: %s%n'
+
+    - name: Load custom feeds
+      run: |
+        [ -n "$FEEDS_CONF" ] && [ -e "$FEEDS_CONF" ] && mv "$FEEDS_CONF" openwrt/feeds.conf.default
+        chmod +x "$DIY_P1_SH"
+        cd openwrt
+        "$GITHUB_WORKSPACE/$DIY_P1_SH"
+
+    - name: Update feeds
+      run: |
+        cd openwrt
+        ./scripts/feeds update -a
+        # crysister/rtl9617c-packages 以 git submodule 聚合 10 个子仓库，确保递归拉齐
+        if [ -f feeds/rtl9617c/.gitmodules ]; then
+          (cd feeds/rtl9617c && git submodule update --init --recursive)
+        fi
+        # 可选：应用 LuCI 首页温度与硬件熵源补丁（幂等，失败不中断）
+        if [ -x feeds/rtl9617c/apply-luci-patches.sh ]; then
+          ./feeds/rtl9617c/apply-luci-patches.sh || true
+        fi
+
+    - name: Install feeds
+      run: |
+        cd openwrt
+        ./scripts/feeds install -a
+        if [ -d feeds/rtl9617c ]; then
+          ./scripts/feeds install -a -f -p rtl9617c
+        fi
+
+    - name: Load custom configuration
+      run: |
+        # 配置加载优先级：
+        #   1) configs/<profile>.config   按机型的精细配置（自己调过就用这个）
+        #   2) configs/<soc>.config       rtl9617c 官方全量配置，机型由下一步收敛
+        #   3) .config                    workspace 根目录的兜底
+        CFG=""
+        CFG_DIR="devices/pt1500-h01/configs"
+        if [ "$CONFIG_NAME" = "auto" ]; then
+          if [ -e "${CFG_DIR}/${PROFILE}.config" ]; then
+            CFG="${CFG_DIR}/${PROFILE}.config"
           else
-            echo "::warning::rustup 不可用；rtl9617c-pon-control 可能编译失败"
+            CFG="${CFG_DIR}/${SOC}.config"
+          fi
+        elif [ -n "$CONFIG_NAME" ]; then
+          CFG="$CONFIG_NAME"
+        fi
+
+        if [ -n "$CFG" ] && [ -e "$CFG" ]; then
+          cp "$CFG" openwrt/.config
+          echo "✅ 已加载配置: $CFG"
+        elif [ -e "$CONFIG_FILE" ] && [ "$(wc -l < "$CONFIG_FILE")" -gt 5 ]; then
+          cp "$CONFIG_FILE" openwrt/.config
+          echo "✅ 已加载配置: $CONFIG_FILE（configs/ 下没有 ${CFG}）"
+        else
+          echo "::error::找不到任何可用的配置（${CFG_DIR}/${PROFILE}.config、${CFG_DIR}/${SOC}.config、.config 都不存在）"
+          exit 1
+        fi
+
+        # release.config：上游发布版的额外包（BBR / cake / tproxy / wireguard 等）
+        # 以追加方式合并，已存在的同名符号以先出现的为准，所以放最后只补缺失项
+        if [ -e "${CFG_DIR}/release.config" ]; then
+          echo "--- 叠加 ${CFG_DIR}/release.config 的额外包 ---"
+          while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            case "$line" in \#*) continue ;; esac
+            sym="${line%%=*}"
+            grep -q "^${sym}=" openwrt/.config || echo "$line" >> openwrt/.config
+          done < "${CFG_DIR}/release.config"
+        fi
+
+        [ -e devices/pt1500-h01/files ] && mv devices/pt1500-h01/files openwrt/files
+        chmod +x "$DIY_P2_SH"
+        cd openwrt
+        "$GITHUB_WORKSPACE/$DIY_P2_SH"
+
+    - name: 强制目标平台与机型
+      run: |
+        cd openwrt
+        # rtl9617c 自带的 configs/rtl9617c.config 是「多机型一起编」的，这里按输入的
+        # profile 收敛成单机型。
+        #
+        # ============================================================
+        # ⚠⚠ 这里有两套长得几乎一样、语义完全不同的 DEVICE 符号。搞混就是白调半天。
+        #
+        #   出自 scripts/target-metadata.pl（生成 tmp/.config-target.in）：
+        #
+        #   (A) choice "Target Profile" 的成员 —— 单选
+        #         config TARGET_<conf>_<profile_id>
+        #       → CONFIG_TARGET_airoha_an7581_DEVICE_fiberhome_hg5382a
+        #
+        #       ⚠ 关键：choice "Target Profile" 里**还包含 TARGET_MULTI_PROFILE 自己**
+        #         （target-metadata.pl 里 `config TARGET_MULTI_PROFILE` 就写在 choice 内），
+        #         所以 (A) 与本步骤要用的 MULTI_PROFILE=y 是**互斥**的：
+        #           · MULTI_PROFILE=y  → 所有 TARGET_<conf>_<profile> 全变 not set
+        #           · 任一机型 =y      → MULTI_PROFILE 自动变 n
+        #         两者同时写 → kconfig 打
+        #           warning: override: TARGET_MULTI_PROFILE changes choice state
+        #         并把其中一行抹掉。2026-11-09 run 42630582605 就死在这里：
+        #         写了 MULTI_PROFILE=y 又写机型 =y → 机型行被抹 → 校验误报「机型没生效」。
+        #
+        #   (B) "Target Devices" 菜单里的选项 —— 多选，depends on TARGET_MULTI_PROFILE
+        #         menuconfig TARGET_DEVICE_<conf>_<profile_id>
+        #       → CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_fiberhome_hg5382a
+        #
+        #   所以单机型走 (B)：MULTI_PROFILE=y + 只勾这一台。
+        #   此时 (A) 必然是 not set —— **不要写它，也不要校验它**。
+        # ============================================================
+        #
+        # 另外 `CONFIG_TARGET_airoha=y` 这条**必须**一起删掉再统一追加：
+        #   它也是 choice 成员，原来 sed 的正则 `^CONFIG_TARGET_airoha_` 末尾是下划线，
+        #   漏掉不带下划线的 `CONFIG_TARGET_airoha=y`，导致同符号出现两次、
+        #   引发 `warning: override: TARGET_airoha changes choice state`。
+        #   → 字符类用 [=_] 才能两种形式都命中。
+        #
+        # 只动这几组符号，别用 /^CONFIG_TARGET_/ 一刀切：
+        # 那会连 TARGET_DEVICE_PACKAGES_* / TARGET_OPTIMIZATION / TARGET_PREINIT_*
+        # 之类一起删掉，defconfig 重算后可能丢配置。
+        #
+        # ============================================================
+        # ★ 单机型也必须走 (B) + PER_DEVICE_ROOTFS=y（对齐 Actions-OpenWrt-AN758X）
+        #
+        #   原来单机型把这三个都设成 n，后果是 include/image.mk 里这段整段不生效：
+        #
+        #     ifdef TARGET_PER_DEVICE_ROOTFS
+        #       $(eval $(call merge_packages,_PACKAGES,$$(DEVICE_PACKAGES) \
+        #              $$(call DEVICE_EXTRA_PACKAGES,$(1))))
+        #     endif
+        #
+        #   → image/an7581.mk、an7583.mk 里每台设备的 DEVICE_PACKAGES（光口 BOSA、
+        #     2.5G PHY、WiFi、USB、SFP、风扇、10G PHY 固件…）一个都不进固件，
+        #     而且 defconfig **不报错、不告警**。表现就是「config 里看着都开了，
+        #     刷进去却没有驱动」，只能靠手工把它们逐个改写成 =y 硬补。
+        #
+        #   现在：MULTI_PROFILE=y + PER_DEVICE_ROOTFS=y，只用
+        #   CONFIG_TARGET_DEVICE_<conf>_DEVICE_<profile>=y 勾中这一台，
+        #   并把 TARGET_DEVICE_PACKAGES_<conf>_DEVICE_<profile> 清空，
+        #   让 image/*.mk 的清单原样生效。20 台设备各自拿自己的包，不再互相牵扯。
+        # ============================================================
+        sed -i -E "/^CONFIG_TARGET_rtl9617c[=_]|^# CONFIG_TARGET_rtl9617c[ =_]/d" .config
+        sed -i -E "/^CONFIG_TARGET_DEVICE_|^# CONFIG_TARGET_DEVICE_/d" .config
+        sed -i -E "/^CONFIG_TARGET_ALL_PROFILES|^# CONFIG_TARGET_ALL_PROFILES/d" .config
+        sed -i -E "/^CONFIG_TARGET_MULTI_PROFILE|^# CONFIG_TARGET_MULTI_PROFILE/d" .config
+        sed -i -E "/^CONFIG_TARGET_PER_DEVICE_ROOTFS|^# CONFIG_TARGET_PER_DEVICE_ROOTFS/d" .config
+
+        {
+          echo "CONFIG_TARGET_rtl9617c=y"
+          echo "CONFIG_TARGET_rtl9617c_generic=y"
+          if [ "${PROFILE}" = "all" ]; then
+            echo "CONFIG_TARGET_ALL_PROFILES=y"
+            echo "CONFIG_TARGET_MULTI_PROFILE=y"
+            echo "CONFIG_TARGET_PER_DEVICE_ROOTFS=y"
+          else
+            echo "CONFIG_TARGET_ALL_PROFILES=n"
+            echo "CONFIG_TARGET_MULTI_PROFILE=y"
+            echo "CONFIG_TARGET_PER_DEVICE_ROOTFS=y"
+            # (B) 里只勾这一台
+            echo "CONFIG_TARGET_DEVICE_rtl9617c_generic_DEVICE_${PROFILE}=y"
+            # 清空 per-device 的包覆盖，让 image/Makefile 的 DEVICE_PACKAGES 原样生效
+            echo "CONFIG_TARGET_DEVICE_PACKAGES_rtl9617c_generic_DEVICE_${PROFILE}=\"\""
+          fi
+        } >> .config
+
+        # 写前自检：这些符号在 .config 里必须各有且只有 1 处。
+        # 重复会让 kconfig 按「最后一个生效」，含义完全不可控。
+        echo "--- 追加后符号唯一性检查 ---"
+        for sym in \
+          "CONFIG_TARGET_rtl9617c" \
+          "CONFIG_TARGET_rtl9617c_generic"
+        do
+          n=$(grep -cE "^${sym}=" .config || true)
+          echo "  ${sym} = ${n} 处"
+          if [ "${n}" -ne 1 ]; then
+            echo "::error::${sym} 在 .config 里出现 ${n} 次（应为 1 次）—— sed 清理没删干净"
+            grep -nE "^${sym}=" .config
+            exit 1
+          fi
+        done
+
+        echo "✅ 已锁定 target: rtl9617c/generic  device: ${PROFILE}"
+        # defconfig 输出留档：后面要检查有没有 choice state 冲突。
+        # `set -e` 下用 || 显式处理，避免失败被吞掉。
+        DC_LOG="${RUNNER_TEMP}/defconfig.log"
+        if ! make defconfig > "${DC_LOG}" 2>&1; then
+          echo "::error::make defconfig 失败"
+          tail -80 "${DC_LOG}" | sed 's/^/::error::  /'
+          exit 1
+        fi
+        grep -E "^(CONFIG_|# CONFIG_)" "${DC_LOG}" >/dev/null 2>&1 || true
+        tail -5 "${DC_LOG}"
+        echo "--- defconfig 之后的实际选择 ---"
+        grep -E "^CONFIG_TARGET_(rtl9617c|DEVICE|ALL_PROFILES|MULTI_PROFILE|PER_DEVICE_ROOTFS)" .config || true
+
+        # 任何 "changes choice state" 都说明 .config 里给同一个 choice 写了两个成员。
+        # 这种冲突 kconfig 只 warning 不报错，代价是符号被静默抹掉 —— 必须拦下。
+        if grep -q "changes choice state" "${DC_LOG}"; then
+          echo "::error::defconfig 出现 choice state 冲突（同一 choice 写了多个成员）"
+          grep -n -B2 "changes choice state" "${DC_LOG}" | sed 's/^/::error::  /'
+          echo "::error::常见原因：同时写了 CONFIG_TARGET_MULTI_PROFILE=y 和 CONFIG_TARGET_rtl9617c_generic_DEVICE_<profile>=y"
+          exit 1
+        fi
+
+        if [ "${PROFILE}" != "all" ]; then
+          # 设备包能否合并进 rootfs，取决于下面两个符号。任何一个被 defconfig
+          # 重置，固件就会悄悄少驱动 —— 必须硬校验。
+          if ! grep -q "^CONFIG_TARGET_MULTI_PROFILE=y" .config; then
+            echo "::error::MULTI_PROFILE 没生效，设备选择与设备包合并都会失效"
+            exit 1
+          fi
+          if ! grep -q "^CONFIG_TARGET_PER_DEVICE_ROOTFS=y" .config; then
+            echo "::error::PER_DEVICE_ROOTFS 没生效，image/Makefile 的 DEVICE_PACKAGES 会被丢弃"
+            exit 1
           fi
 
-          sudo mkdir -p "$BUILD_ROOT"
-          sudo chown "$USER:$USER" "$BUILD_ROOT"
-          sudo timedatectl set-timezone "$TZ"
-          df -hT / "$BUILD_ROOT"; free -h
+          # 单机型在 MULTI_PROFILE=y 下由 (B) 决定编哪台。
+          if ! grep -q "^CONFIG_TARGET_DEVICE_rtl9617c_generic_DEVICE_${PROFILE}=y" .config; then
+            echo "::error::设备没被选中: CONFIG_TARGET_DEVICE_rtl9617c_generic_DEVICE_${PROFILE}=y"
+            echo "::error::实际勾中的设备:"
+            grep -oE "^CONFIG_TARGET_DEVICE_rtl9617c_[A-Za-z0-9]+_DEVICE_[A-Za-z0-9_.-]+=y" .config \
+              | sed 's/^/::error::  /' || true
+            echo "::error::上面没有输出时，多半是 PROFILE 名与 target/linux/rtl9617c/image/Makefile 里 define Device/<name> 不一致"
+            exit 1
+          fi
 
-      # =========================================================
-      # 2. 克隆上游源码
-      # =========================================================
-      - name: Clone source code
-        run: |
-          set -e
-          cd "$BUILD_ROOT"
-          git clone "$REPO_URL" -b "$REPO_BRANCH" --single-branch --depth=1 openwrt
-          cd openwrt
-          echo "SOURCE_HASH=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
-          # 全 SHA 只进 build-info / Release 说明：短 SHA 给人看方便，
-          # 但真要靠它复现时，全 SHA 才不会因前缀重名挑错对象。
-          echo "SOURCE_FULL=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-          ln -sfn "$BUILD_ROOT/openwrt" "$GITHUB_WORKSPACE/openwrt"
+          # 反向校验：只允许这一台。多勾了会一起编，白烧 runner。
+          EXTRA=$(grep -oE "^CONFIG_TARGET_DEVICE_rtl9617c_generic_DEVICE_[A-Za-z0-9_.-]+=y" .config \
+            | sed 's/.*_DEVICE_//; s/=y$//' | grep -vx "${PROFILE}" || true)
+          if [ -n "${EXTRA}" ]; then
+            echo "::error::除 ${PROFILE} 外还勾中了: ${EXTRA}（会被一起编进固件）"
+            exit 1
+          fi
 
-          test -f target/linux/rtl9617c/image/Makefile
-          test -f target/linux/rtl9617c/dts/rtk-taurus.dtsi
-          echo "source: $(git rev-parse HEAD)"
+          echo "✅ MULTI_PROFILE=y / PER_DEVICE_ROOTFS=y / (B) 命中 ${PROFILE} —— DEVICE_PACKAGES 会合进 rootfs"
+        else
+          echo "✅ 多机型模式（all）：MULTI_PROFILE=y"
+        fi
 
-      # =========================================================
-      # 3. 缓存：dl（源码包）+ toolchain/host（工具链）+ ccache + feeds
+    # =========================================================
+    # 关键包校验
+    #
+    # `make defconfig` 对「依赖不满足」和「符号不存在」都是**静默剔除**：
+    # 不报错、不告警，只是把 =y 抹掉，编完才发现固件里少个菜单。
+    # 这是唯一能提前发现的地方。
+    #
+    # 改插件时**必须同步改这里**：
+    #   - 列表里只写本次真正启用的包。没装的留在列表里，这一步必然 exit 1。
+    #   - 下面「必须不存在」的列表用来防撞车。
+    # =========================================================
+    # =========================================================
+    # 校验关键包
+    #
+    # 清单**按分支维护**，在 .github/required-packages.txt：
+    #   每行一个包名；`!name` 表示必须**不**启用；# 开头为注释。
+    #
+    # 为什么不在 workflow 里硬编码：本文件三分支共用，但插件组合不同
+    #   main          → 只有 luci-app-airoha-npu
+    #   for-zhangbin  → frpc / zerotier / homeproxy / gecoosac
+    #   for-maym      → homeproxy / tailscale(whzhni1) / curl
+    # 硬编码只能对某一个分支成立。2026-11-09 的 run 42582299806 就是惨案：
+    # for-zhangbin 被要求提供它根本没有的 luci-app-tailscale / curl / libcurl，
+    # 6 分钟就死在 defconfig 之后。
+    # =========================================================
+    - name: 校验关键包
+      run: |
+        LIST="${{ github.workspace }}/devices/pt1500-h01/.github/required-packages.txt"
+        if [ ! -f "$LIST" ]; then
+          echo "::error::缺少 ${LIST}（每个分支必须各有一份）"
+          exit 1
+        fi
+        echo "清单: $LIST"
+
+        CLEAN="$(mktemp)"
+        sed 's/#.*//' "$LIST" | tr -d ' \t\r' | grep -v '^$' > "$CLEAN" || true
+        echo "--- 本分支期望 ---"
+        cat "$CLEAN"
+
+        cd openwrt
+        MISS=""
+        BAD=""
+        OK=""
+        while IFS= read -r p; do
+          if [ -z "$p" ]; then
+            continue
+          fi
+          case "$p" in
+            \!*)
+              q="${p#!}"
+              if grep -q "^CONFIG_PACKAGE_${q}=y" .config; then
+                echo "::error::${q} 不应启用（清单里带 ! 前缀）"
+                BAD="$BAD $q"
+              fi
+              ;;
+            *)
+              if grep -q "^CONFIG_PACKAGE_${p}=y" .config; then
+                OK="$OK $p"
+              else
+                MISS="$MISS $p"
+              fi
+              ;;
+          esac
+        done < "$CLEAN"
+        rm -f "$CLEAN"
+
+        if [ -n "$MISS" ]; then
+          echo "::error::defconfig 之后这些包没有生效:$MISS"
+          echo "::error::先排除「清单写了当前源码没有的包」——检查 devices/pt1500-h01/.github/required-packages.txt"
+          echo "::error::再排查依赖不满足 / 源码没拉到（diy-part1.sh 的 clone 段与开关）"
+          exit 1
+        fi
+        if [ -n "$BAD" ]; then
+          exit 1
+        fi
+        echo "✅ 关键包校验通过:$OK"
+
+    # =========================================================
+    # 工具链缓存
+    #
+    # OpenWrt 的工具链只取决于「GCC 版本 + libc + binutils + toolchain/ 目录内容」，
+    # 与机型（TARGET_DEVICE）无关：an7581 和 an7583 用的是同一套
+    # aarch64_cortex-a53 / musl / gcc-14.4.0 工具链。实测两个 config 的
+    # CONFIG_GCC_VERSION / BINUTILS_VERSION / LIBC / TARGET_SUFFIX 完全一致。
+    #
+    # 所以 key 用「工具链指纹」而不是 run_id：
+    #   指纹不变 → 直接命中缓存 → 跳过工具链和 tools 的编译（省 20~40 分钟）
+    #   指纹变了 → 落空 → 正常编译，编完把新的存回去
+    #
+    # 缓存内容 = 三块（缺一不可）：
+    #   staging_dir/host                         tools/ 的 stamp 在这里
+    #   staging_dir/toolchain-*                 工具链本体 + .gcc_final_installed 戳
+    #   build_dir/toolchain-*                   工具链中间产物
+    # stamp 跟着缓存一起回来，make 就认为工具链已完成，不会重编。
+    # =========================================================
+
+    - name: 计算工具链指纹
+      id: tc
+      run: |
+        # 必须用共用脚本 —— Toolchain Builder 也用同一份，
+        # 两边算法一旦分叉，cache key 就对不上，工具链永远命中不了。
+        bash "$GITHUB_WORKSPACE/devices/pt1500-h01/.github/scripts/toolchain-fingerprint.sh" /workdir/openwrt
+
+    - name: 恢复工具链缓存
+      id: tc_cache
+      if: env.REUSE_TOOLCHAIN == 'true'
+      # v5 = Node 24 运行时。v4 跑在 Node 20 上，而 Node 20 已被 GitHub 弃用，
+      # 会被强制降级到 24 执行并每步打警告。本仓库统一钉 v5，不写 @main
+      # （main 已迁到 v6 的 ESM 实现，引用会漂移、不可复现）。
+      uses: actions/cache/restore@v5
+      with:
+        # 四块一起存：
+        #   staging_dir/host      ← tools 装出来的宿主工具（ccache/gcc 包装等）
+        #   staging_dir/toolchain-* ← 交叉工具链产物 + stamp
+        #   build_dir/toolchain-*  ← 工具链编译目录（含 .built 戳记）
+        #   build_dir/host         ← tools 编译目录（含 .built 戳记）★ v2 新增
+        #
+        # 为什么必须带 build_dir/host：tools 的「已编译」判定只看
+        # build_dir/host/<pkg>/.built。只恢复 staging_dir/host 而没有戳记，
+        # make 会把 30 多个 tools 全部重编（实测 19.9 分钟），
+        # 编完刷新 staging_dir/host/stamp/.tools_compile_* →
+        # 而 toolchain/compile 依赖 $(tools/stamp-compile) → 工具链被判为要重编
+        # （实测又 26.2 分钟）。也就是说少了 build_dir/host，
+        # 「工具链缓存命中」其实是假的，白烧 46 分钟。
+        path: |
+          /workdir/openwrt/staging_dir/host
+          /workdir/openwrt/staging_dir/toolchain-*
+          /workdir/openwrt/build_dir/toolchain-*
+          /workdir/openwrt/build_dir/host
+        key: toolchain-v3-${{ steps.tc.outputs.fingerprint }}
+        # 兜底顺序 v2 → v1：
+        #   v2 = 内容齐（含 build_dir/host），但戳记只推到「现在」→ 命中后仍会重编
+        #   v1 = 只有 staging_dir，连 build_dir/host 都没有
+        # v3 与 v2 的内容完全一样，唯一区别是编译前会把戳记推到未来，
+        # 所以「前缀命中 v2」这一次不会重编，编完直接存成 v3；
+        # 之后三个分支都精确命中 v3，不再有任何前缀命中。
+        restore-keys: |
+          toolchain-v2-${{ steps.tc.outputs.fingerprint }}
+          toolchain-${{ steps.tc.outputs.fingerprint }}
+
+    - name: 修正缓存恢复出来的时间戳
+      # 源码是本次刚 clone 的（mtime = 现在），而缓存里的戳记 mtime 是几天前。
+      # make 按「prereq 比 target 新就重编」判断，于是会认为源码更新过 → 全部重编。
       #
-      #    冷编译 ≈ 55 分钟，其中工具链 10~12 分钟、内核+包 25 分钟。
-      #    工具链 / ccache / feeds 三层都带上 SOURCE_HASH 与"配置指纹"：
-      #      * 上游 master 没前进、diy/config 没变时命中 -> 跳过工具链重编；
-      #      * 源码或 diy/config 一变就换 key -> 绝不拿旧工具链编新代码。
-      #    所有缓存都 continue-on-error：命中不了就退回全量编译，不会让构建失败。
-      # =========================================================
-      - name: Resolve cache key
-        id: resolve
-        run: |
-          echo "week=$(date +%Y%W)" >> "$GITHUB_OUTPUT"
-          # 配置指纹：基础配置 + 额外插件清单 + diy 脚本 + 校验脚本任一变化都要换 key
-          # （reference.config 只是存档，不参与构建，不进指纹）
-          fp=$( { cat devices/pt1500-h01/configs/pt-1500-h01.config devices/pt1500-h01/configs/extra-packages.config; sha256sum devices/pt1500-h01/diy-part1.sh devices/pt1500-h01/diy-part2.sh devices/pt1500-h01/scripts/*; } \
-                | sha256sum | cut -c1-12 )
-          echo "cfg=$fp" >> "$GITHUB_OUTPUT"
-          echo "cache cfg=$fp source=$SOURCE_HASH week=$(date +%Y%W)"
+      # 分两批 touch：
+      #   第 1 批 普通文件（源码/对象文件）      → 现在
+      #   第 2 批 戳记（stamp/、.built、.prepared…）→ 未来（now + 6h）
+      #
+      # ★ 第 2 批必须推到「未来」，不是「现在」。原因：
+      #
+      #     tools/Makefile:
+      #       $(STAGING_DIR)/.prepared: $(TMP_DIR)/.build
+      #     toolchain/Makefile:
+      #       $(curdir)//compile = $(STAGING_DIR)/.prepared $(TOOLCHAIN_DIR)/info.mk $(tools/stamp-compile)
+      #
+      #   tmp/ 不在缓存里，每次 make 都新建，tmp/.build 的 mtime = 本次构建开始时刻，
+      #   永远比 touch 到「现在」的 .prepared 新 → .prepared 规则重跑 →
+      #   $(curdir)//compile 的 prereq 变新 → 判定工具链要重编（实测 26.4 分钟）。
+      #   2026-11-10 run 42821007026 就是这样：日志里「Cache hit 1148MB」之后
+      #   照样跑了 toolchain/gcc/initial + final 共 22 分钟。
+      #
+      #   把 .prepared 推到 now+6h 之后，它永远比 tmp/.build 新，这条链就断了。
+      #   6 小时是安全余量：实测整条构建最长 3h12m（run 42821007026）。
+      #
+      # ★ 第 2 批必须用同一个**绝对**时间，不能分几次 `touch -d now+X`。
+      #   否则 .prepared 可能比 .gcc_final_installed 晚几微秒 → 又触发重编。
+      #   make 只在 prereq **严格更新** 时才重编，时间完全相同是安全的。
+      #
+      # 用 cache-matched-key 而不是 cache-hit：restore-keys 前缀命中时
+      # cache-hit 是 'false'，但确实恢复了东西，也需要 touch。
+      if: env.REUSE_TOOLCHAIN == 'true' && steps.tc_cache.outputs.cache-matched-key != ''
+      run: |
+        cd /workdir/openwrt
+        DIRS="staging_dir/host build_dir/host"
+        for d in staging_dir/toolchain-* build_dir/toolchain-*; do [ -d "$d" ] && DIRS="$DIRS $d"; done
 
-      - name: Restore dl cache
-        uses: actions/cache/restore@v4
-        continue-on-error: true
-        with:
-          path: ${{ env.BUILD_ROOT }}/openwrt/dl
-          # 命名空间统一为 pt1500h01-。restore-keys 里保留旧的 pt1570-r10- 前缀，
-          # 改名不会让已有 dl 缓存失效：首次仍命中旧条目，之后按新前缀写新的。
-          key: pt1500h01-dl-${{ steps.resolve.outputs.week }}
-          restore-keys: |
-            pt1500h01-dl-
-            pt1570-r10-dl-
+        FUT=$(date -d 'now + 6 hours' '+%Y-%m-%d %H:%M:%S')
+        echo "戳记统一推到: ${FUT}"
 
-      # 工具链 + host 工具：这两块是"每次都要重来"的固定开销，
-      # 缓存后 make 会直接复用 staging_dir 里的二进制与 stamp，跳过重编。
-      - name: Restore toolchain & host tools cache
-        id: tc_restore
-        uses: actions/cache/restore@v4
-        continue-on-error: true
-        with:
-          path: |
-            ${{ env.BUILD_ROOT }}/openwrt/staging_dir/host
-            ${{ env.BUILD_ROOT }}/openwrt/staging_dir/toolchain-*
-            ${{ env.BUILD_ROOT }}/openwrt/build_dir/toolchain-*
-          key: pt1500h01-tc-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
-          restore-keys: |
-            pt1500h01-tc-${{ env.SOURCE_HASH }}-
-            pt1570-tc-${{ env.SOURCE_HASH }}-
+        echo "--- touch 前 ---"
+        ls -ld --time-style=+%F_%T staging_dir/host/stamp/.tools_compile_* 2>/dev/null | head -3 || true
 
-      # ccache：内容寻址，配置只改 rootfs 时命中率极高（kernel / wpad / luci 都命中）
-      - name: Restore ccache
-        id: ccache_restore
-        uses: actions/cache/restore@v4
-        continue-on-error: true
-        with:
-          path: |
-            ${{ env.BUILD_ROOT }}/openwrt/.ccache
-            ${{ env.BUILD_ROOT }}/openwrt/staging_dir/ccache
-            ~/.ccache
-          key: pt1500h01-ccache-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
-          restore-keys: |
-            pt1500h01-ccache-${{ env.SOURCE_HASH }}-
-            pt1570-ccache-${{ env.SOURCE_HASH }}-
+        # 第 1 批：非戳记文件 → 现在
+        find $DIRS -type f \
+          ! -path '*/stamp/*' ! -name '.built*' ! -name '.configured*' \
+          ! -name '.prepared*' ! -name '.installed*' \
+          -exec touch -h {} + 2>/dev/null || true
 
-      # feeds：整目录缓存，命中后 feeds update 只做增量 pull（几十秒）
-      - name: Restore feeds cache
-        id: feeds_restore
-        uses: actions/cache/restore@v4
-        continue-on-error: true
-        with:
-          path: ${{ env.BUILD_ROOT }}/openwrt/feeds
-          key: pt1500h01-feeds-${{ env.SOURCE_HASH }}
-          restore-keys: |
-            pt1500h01-feeds-
-            pt1570-feeds-
+        # 第 2 批：戳记 → 未来同一个时刻
+        find $DIRS \( -path '*/stamp/*' -o -name '.built*' -o -name '.configured*' \
+             -o -name '.prepared*' -o -name '.installed*' \) \
+          -exec touch -h -d "$FUT" {} + 2>/dev/null || true
 
-      # =========================================================
-      # 4. feeds → diy-part1 → files → diy-part2
-      # =========================================================
-      - name: Update and install feeds
-        working-directory: ${{ env.BUILD_ROOT }}/openwrt
-        run: |
-          set -e
-          # feeds 缓存是"整目录快照 + 增量 pull"。上游一旦 rebase / 强制推送，
-          # 缓存里的 .git 就指向已不存在的对象，增量更新会报
-          # "unable to read tree" / "couldn't find remote ref" 直接中断整次构建
-          # （Actions-Openwrt 的 acrh17 分支踩过）。这里失败即清空重拉一次。
-          if ! ./scripts/feeds update -a; then
-            echo "::warning::feeds update 增量失败（上游 rebase/强推？），清空 feeds 后全新拉取"
-            rm -rf feeds
-            ./scripts/feeds update -a
-          fi
-          ./scripts/feeds install -a
-          # Windows/9p 同步过的 feed 权限必须收敛，rpcd 拒绝 world-writable handler
-          chmod -R go-w feeds/luci feeds/packages 2>/dev/null || true
-          find feeds/luci -path '*/root/usr/share/rpcd/ucode/*' -type f -exec chmod 0755 {} + 2>/dev/null || true
-          find feeds/luci -path '*/root/usr/share/rpcd/acl.d/*.json' -type f -exec chmod 0644 {} + 2>/dev/null || true
-
-      # 可选增强：给 LuCI 状态页加 SoC 温度与 TRNG 熵源。
-      # 补丁针对的是某个时点的 luci feed，上游一更新就可能在 10_system.js /
-      # luci-mod-status-index.json 上打不上 —— 那只是首页少两行信息，
-      # 与编译和固件功能无关，所以失败只警告不中断。
-      - name: Apply optional LuCI patches
-        working-directory: ${{ env.BUILD_ROOT }}/openwrt
-        continue-on-error: true
-        run: |
-          P=./feeds/rtl9617c/apply-luci-patches.sh
-          if [ ! -f "$P" ]; then
-            echo "::notice::$P 不存在（rtl9617c feed 未安装到此路径），跳过"
-            exit 0
-          fi
-          if bash "$P"; then
-            echo "✅ LuCI 温度/熵源补丁已应用"
+        # staging_dir/.prepared 不在 DIRS 里（DIRS 只有 staging_dir/host/*），单独补。
+        # 它正是 tools/Makefile 里 $(STAGING_DIR)/.prepared: $(TMP_DIR)/.build 的目标。
+        for f in staging_dir/.prepared staging_dir/host/.prepared; do
+          if [ -e "$f" ]; then
+            touch -h -d "$FUT" "$f"
+            echo "✅ 已推到未来: $f"
           else
-            echo "::warning::LuCI 补丁未打上（上游 luci 已漂移），跳过；只影响状态页的温度与熵源显示"
+            echo "::warning::$f 不存在（tools 大概没编完过，tools 阶段会重跑）"
           fi
+        done
 
-      - name: Run diy-part1.sh (feeds 去环)
-        working-directory: ${{ env.BUILD_ROOT }}/openwrt
-        env:
-          ASSETS: ${{ github.workspace }}
-          DTS_STATUS: verified
-        run: bash "$GITHUB_WORKSPACE/devices/pt1500-h01/diy-part1.sh"
+        echo "--- touch 后 ---"
+        ls -ld --time-style=+%F_%T staging_dir/host/stamp/.tools_compile_* 2>/dev/null | head -3 || true
+        ls -ld --time-style=+%F_%T staging_dir/.prepared 2>/dev/null || true
+        echo "✅ tools 戳记: $(ls staging_dir/host/stamp/.tools_compile_* 2>/dev/null | wc -l) 个"
+        echo "✅ host 编译戳记: $(find build_dir/host -name '.built' 2>/dev/null | wc -l) 个"
+        echo "✅ 工具链完成戳: $(ls staging_dir/toolchain-*/stamp/.gcc_final_installed 2>/dev/null | wc -l) 个"
 
-      - name: Save feeds cache
-        if: steps.feeds_restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        continue-on-error: true
-        with:
-          path: ${{ env.BUILD_ROOT }}/openwrt/feeds
-          key: pt1500h01-feeds-${{ env.SOURCE_HASH }}
+    - name: 工具链复用结果
+      run: |
+        KEY="toolchain-v3-${{ steps.tc.outputs.fingerprint }}"
+        MATCHED="${{ steps.tc_cache.outputs.cache-matched-key }}"
+        HIT="${{ steps.tc_cache.outputs.cache-hit }}"
+        TOOLS_STAMP=$(ls /workdir/openwrt/staging_dir/host/stamp/.tools_compile_* 2>/dev/null | wc -l)
 
-      - name: Apply custom rootfs files
-        run: |
-          set -e
-          cp -a "$GITHUB_WORKSPACE/devices/pt1500-h01/files" "$BUILD_ROOT/openwrt/files"
-          # 关键：Git 仓库里的权限位不可靠（网页上传一律 100644），
-          # uci-defaults 脚本丢了 +x 就永远不会执行。统一补 0755。
-          find "$BUILD_ROOT/openwrt/files" -type f -exec chmod 0755 {} + 2>/dev/null || true
-          n_exec=$(find "$BUILD_ROOT/openwrt/files/etc/uci-defaults" -type f -perm -u+x | wc -l)
-          [ "$n_exec" -ge 1 ] || { echo "::error::files/etc/uci-defaults 下没有可执行脚本，首启不会生效"; exit 1; }
-          echo "custom rootfs files: $(find "$GITHUB_WORKSPACE/devices/pt1500-h01/files" -type f | wc -l) 个，uci-defaults 可执行 $n_exec 个"
+        if [ "$REUSE_TOOLCHAIN" != "true" ]; then
+          echo "::notice::已选择「不复用工具链」，本次将从头编译工具链（会慢 20~40 分钟）"
+          STATE="不复用（手动关闭）"
+        elif [ -z "$MATCHED" ]; then
+          echo "::warning::工具链缓存未命中，本次会顺带把工具链一起编了（多花 20~40 分钟）"
+          echo "::notice::下次想省这段时间：先去跑 Toolchain Builder，它会单独把 $KEY 编好存起来"
+          STATE="未命中，本次随固件一起编译"
+        elif [ "$HIT" = "true" ]; then
+          echo "::notice::工具链缓存精确命中（$KEY），tools 和工具链都跳过"
+          STATE="精确命中，tools + 工具链均跳过"
+        else
+          # restore-keys 兜底到旧版缓存：工具链在，但 tools 的 build_dir 可能缺
+          echo "::notice::工具链缓存前缀命中（$MATCHED），非当前版本"
+          STATE="前缀命中 \`$MATCHED\`"
+        fi
 
-      - name: Load config & run diy-part2.sh (defaults + assertions)
-        working-directory: ${{ env.BUILD_ROOT }}/openwrt
-        env:
-          ASSETS: ${{ github.workspace }}
-          BUILD_INITRAMFS: ${{ env.BUILD_INITRAMFS }}
-          EXTRA_PLUGINS: ${{ env.EXTRA_PLUGINS }}
-        run: |
-          set -e
-          rm -f .config
-          # 基础配置只含平台必需包；可开关的插件由 diy-part2.sh 按 EXTRA_PLUGINS
-          # 从 devices/pt1500-h01/configs/extra-packages.config 注入（真源是这个清单，不是本文件）。
-          cat "$GITHUB_WORKSPACE/devices/pt1500-h01/configs/pt-1500-h01.config" >> .config
-          bash "$GITHUB_WORKSPACE/devices/pt1500-h01/diy-part2.sh"
+        if [ "$TOOLS_STAMP" -gt 0 ]; then
+          echo "✅ tools 完成戳 $TOOLS_STAMP 个 → tools 阶段会被跳过"
+        else
+          echo "::warning::没有 tools 完成戳，本次会重编全部 tools（约 20 分钟）"
+        fi
+        ls /workdir/openwrt/staging_dir/toolchain-*/stamp/.gcc_final_installed 2>/dev/null \
+          && echo "✅ 工具链完成戳已恢复" \
+          || echo "::warning::没找到 .gcc_final_installed，工具链可能会重编"
 
-      - name: Run static preflight
-        working-directory: ${{ github.workspace }}
-        env:
-          ASSETS: ${{ github.workspace }}
-          WRT: ${{ env.BUILD_ROOT }}/openwrt
-        run: bash "$GITHUB_WORKSPACE/devices/pt1500-h01/scripts/preflight.sh"
+        {
+          echo "### 工具链"
+          echo ""
+          echo "- 指纹：\`${{ steps.tc.outputs.fingerprint }}\`"
+          echo "- 状态：$STATE"
+          echo "- tools 完成戳：${TOOLS_STAMP} 个"
+        } >> "$GITHUB_STEP_SUMMARY"
 
-      # =========================================================
-      # 5. 编译
-      # =========================================================
-      - name: Download sources
-        working-directory: ${{ env.BUILD_ROOT }}/openwrt
-        run: |
-          make package/base-files/clean >/dev/null 2>&1 || true
-          # 下载是网络瓶颈，并发开得比核数大得多才有意义
-          make download -j"$(( $(nproc) * 4 ))"
+    - name: 计算下载缓存 key
+      id: dlkey
+      run: |
+        # 不用 ${{ hashFiles('openwrt/.config') }}：源码在 /workdir，
+        # workspace 里只有一个符号链接，hashFiles 走软链不可靠，可能返回空串
+        # → key 退化成 "dl-"，所有配置共用一个缓存。
+        #
+        # ⚠ 也不能直接 md5sum 整个 .config。
+        #   make defconfig 会给 feeds 里每个包都写一行
+        #   「# CONFIG_PACKAGE_xxx is not set」，而 feeds 每天从上游拉新、包会增删，
+        #   这一行也跟着增删 → 哈希漂移 → key 每次构建都不一样。
+        #   实测 2026-11-11：同一份 configs/*.config、只改了 workflow，
+        #   包数 2084 → 2082，key 连续三次全变，dl 缓存命中率归零，
+        #   每次都白下 4~5 分钟，还把 10 GB 配额堆满。
+        #   只取「真正生效的设置」（非注释、非空行）即可：上游增删包不影响 key，
+        #   只有自己加减包或改目标平台时才换 key。
+        # ⚠ sort 必须锁 LC_ALL=C。
+        #   C 和 C.UTF-8 排出来一样（都是字节序），但 en_US.UTF-8 会按字典序
+        #   忽略 `"` `-` `_` 等符号，同一份 config 排出来顺序不同、md5 天差地别
+        #   （本地实测 bf68a0ad vs 48e35439）。runner 镜像哪天把默认 LANG 从
+        #   C.UTF-8 改成 en_US.UTF-8，所有分支的 key 会集体漂移一次、全量重下。
+        #   锁 C 不会改变现有效果（C.UTF-8 算出的值相同），只是把这一风险焊死。
+        H=$(LC_ALL=C grep -vE '^[[:space:]]*#|^[[:space:]]*$' /workdir/openwrt/.config \
+            | LC_ALL=C sort | md5sum | cut -c1-16)
+        echo "hash=$H" >> "$GITHUB_OUTPUT"
+        echo "下载缓存 key: dl-$H"
 
-      - name: Compile the firmware
-        id: compile
-        working-directory: ${{ env.BUILD_ROOT }}/openwrt
-        run: |
-          set -o pipefail
-          LOG="$GITHUB_WORKSPACE/build.log"
-          : > "$LOG"
-          # 4 核 runner 上 -j4 经常在链接阶段空等，-j6 更贴合 16GB/4vCPU（实测约快 10%）
-          JOBS=$(( $(nproc) + 2 ))
-          echo "make -j$JOBS (nproc=$(nproc))"
-          # kconfig 的 syncconfig 遇到没有值的可见符号会打印 (NEW) 并读 stdin；
-          # CI 的 stdin 是 /dev/null，fgets 拿到 EOF 后 --syncconfig 退 1，顶层
-          # 报 include/config/auto.conf.cmd 缺失。喂空行让它按默认值回答，
-          # 兜住 config-6.18 未覆盖到的新增符号（关键符号仍由 preflight 断言）。
-          if make -j"$JOBS" < <(yes '') 2>&1 | tee -a "$LOG"; then
-            echo "PARALLEL_BUILD_OK=True"
-          elif make -j1 V=s < <(yes '') 2>&1 | tee -a "$LOG"; then
-            echo "SERIAL_BUILD_OK=True"
-          else
-            echo "::group::BUILD FAILED - last 120 lines"
-            tail -n 120 "$LOG"
-            echo "::endgroup::"
-            grep -E 'Error [0-9]|^make(\[[0-9]+\])?: \*\*\*|error:|No such file|No space left|Killed|undefined reference' "$LOG" \
-              | tail -n 8 | tr -d '\r' | while IFS= read -r l; do echo "::error::${l//%/%25}"; done
-            exit 1
+    - name: 缓存下载目录
+      uses: actions/cache@v5
+      with:
+        # dl/ 里全是上游的源码 tar 包。命中时省下 make download 的 2~4 分钟
+        # （实测 2.1 / 4.3 分钟），网络差的时候更值。
+        #
+        # key 用「生效设置」的哈希：
+        #   · 上游 feeds 增删包（只影响注释行）不会让它变 → 命中率稳定
+        #   · 自己加减包 / 换目标 → key 变，重新下载并重建缓存
+        #   · 不会像「每次 run_id」那样把缓存堆爆（10 GB 限额）
+        # 用 actions/cache@v5（单步）而不是 restore/save 分离：
+        # miss 时它自己会在 job 结束时存，hit 时不动，不需要额外步骤。
+        path: /workdir/openwrt/dl
+        key: dl-${{ steps.dlkey.outputs.hash }}
+        # 换算法后旧 key（dl-<整个 .config 的 md5>）算出来对不上。
+        # 前缀 dl- 兜底能捞到同分支最近一条旧缓存：作用域只有「当前分支 + 默认分支」，
+        # 捞到的必然是同一套配置的 dl，最多差几个包，make download 会补齐。
+        # 所以换算法不用先删缓存：第一次命中旧 key，编完自动存成新 key。
+        restore-keys: |
+          dl-
+
+    - name: Download package
+      id: package
+      run: |
+        cd openwrt
+        make download -j8
+        echo "--- 小于 1KB 的残缺文件（通常是下载失败）---"
+        # ⚠ 必须限深 -maxdepth 1 且 -type f。
+        #   dl/ 下除了下载的源码包，还有 go-mod-cache/ —— Go 模块解压出来的源码树，
+        #   里面 internal/ util/ types/ 这类目录下大量 .go 文件只有几百字节。
+        #   不限深就会把它们全删掉，之后 Go 包（sing-box 等）报
+        #   "no required module provides package xxx"，0.58 秒就"编完"再失败。
+        #   run 42932016902 正是这么挂的：dl 缓存命中 → 恢复出完整 go-mod-cache
+        #   → 这一步把它删残 → sing-box 1.14.3 编译失败。
+        find dl -maxdepth 1 -type f -size -1024c -printf '%s\t%p\n' -exec rm -f {} + || true
+
+    - name: Compile the firmware
+      id: compile
+      run: |
+        cd openwrt
+        echo "$(nproc) thread compile"
+        make -j$(nproc) || make -j1 || make -j1 V=s
+        echo "status=success" >> "$GITHUB_OUTPUT"
+        # 只认「设备选择」行：CONFIG_TARGET_DEVICE_<conf>_DEVICE_<profile>=y
+        # 旧写法 '^CONFIG_TARGET.*DEVICE.*=y' 会把 CONFIG_TARGET_PER_DEVICE_ROOTFS=y 也匹配进来，
+        # 被 sed 抠成 "ROOTFS"，DEVICE_NAME 变成两行 → $GITHUB_ENV 报 Invalid format '<机型>'，
+        # make 明明成功、整个 step 仍判失败，产物名退化成 Firmware_ROOTFS。
+        grep -oE '^CONFIG_TARGET_DEVICE_[A-Za-z0-9_]+_DEVICE_[A-Za-z0-9_.-]+=y' .config \
+          | sed -r 's/^CONFIG_TARGET_DEVICE_.*_DEVICE_(.*)=y$/\1/' \
+          | paste -sd'+' - > DEVICE_NAME || true
+        DN="$(cat DEVICE_NAME 2>/dev/null | tr -d '\r\n')"
+        [ -n "${DN}" ] || DN="${PROFILE}"
+        echo "DEVICE_NAME=_${DN}" >> "$GITHUB_ENV"
+        echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> "$GITHUB_ENV"
+
+    - name: Save toolchain cache
+      # 保存条件 = 「key 没有精确存在」（cache-hit != 'true'）。
+      #
+      # ★ 这一条同时覆盖了「前缀命中也要回写」，这正是 v3 迁移能落地的关键：
+      #   restore-keys 兜底到 v2/v1 时 cache-hit 是 'false' —— 虽然恢复了东西，
+      #   但那是旧版内容（戳记只推到「现在」，命中后仍会重编）。
+      #   本次编完必须存一份 v3，之后三个分支才能精确命中。
+      #   反过来说，v3 已精确存在时再存毫无意义（同 key 不可覆盖），
+      #   真要强制重建就升 v4，或者用 Toolchain Builder 的 force_rebuild。
+      #
+      # ⚠ 必须再要求「指纹非空」。
+      #   前面的「强制目标平台与机型」一旦失败，后面的「计算工具链指纹」就是
+      #   skipped，steps.tc.outputs.fingerprint 取不到值 → 展开成空串，
+      #   而这里用的是 always()，于是会存出一个 key 为 `toolchain-` 的空缓存
+      #   （实测 12880 字节、只有目录骨架），把分支的缓存命名空间污染掉。
+      if: >-
+        always() && env.REUSE_TOOLCHAIN == 'true'
+        && steps.tc.outcome == 'success'
+        && steps.tc.outputs.fingerprint != ''
+        && steps.tc_cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        # 与 restore 的 path / key 必须逐项一致（含 build_dir/host）
+        path: |
+          /workdir/openwrt/staging_dir/host
+          /workdir/openwrt/staging_dir/toolchain-*
+          /workdir/openwrt/build_dir/toolchain-*
+          /workdir/openwrt/build_dir/host
+        key: toolchain-v3-${{ steps.tc.outputs.fingerprint }}
+
+    - name: Check space usage
+      if: (!cancelled())
+      run: df -hT
+
+    - name: Upload bin directory
+      uses: actions/upload-artifact@main
+      if: steps.compile.outputs.status == 'success' && env.UPLOAD_BIN_DIR == 'true'
+      with:
+        name: RTL9617C_bin${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+        path: openwrt/bin
+
+    - name: Organize files
+      id: organize
+      if: steps.compile.outputs.status == 'success' && env.UPLOAD_FIRMWARE == 'true' && !cancelled()
+      run: |
+        cd openwrt/bin/targets/*/*
+        rm -rf packages
+        echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
+        echo "status=success" >> "$GITHUB_OUTPUT"
+
+    - name: Upload firmware directory
+      uses: actions/upload-artifact@main
+      if: steps.organize.outputs.status == 'success' && !cancelled()
+      with:
+        name: RTL9617C_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+        path: ${{ env.FIRMWARE }}
+
+    - name: Generate release tag
+      id: tag
+      if: steps.compile.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true' && !cancelled()
+      run: |
+        echo "release_tag=rtl9617c-$(date +"%Y.%m.%d-%H%M")" >> "$GITHUB_OUTPUT"
+        {
+          echo "RTL9617C OpenWrt ${SOC} / ${PROFILE}"
+          echo ""
+          echo "- 源码: ${SOURCE}@${REPO_BRANCH}"
+          echo "- SoC: \`${SOC}\`"
+          echo "- 机型: \`${PROFILE}\`"
+          echo "- 构建: $(date +'%Y-%m-%d %H:%M:%S %Z')"
+        } > release.txt
+        echo "status=success" >> "$GITHUB_OUTPUT"
+
+    - name: Upload firmware to release
+      uses: softprops/action-gh-release@master
+      if: steps.tag.outputs.status == 'success' && !cancelled()
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        tag_name: ${{ steps.tag.outputs.release_tag }}
+        body_path: release.txt
+        files: ${{ env.FIRMWARE }}/*
+
+    - name: Delete workflow runs
+      if: (!cancelled())
+      uses: Mattraks/delete-workflow-runs@main
+      with:
+        retain_days: 0
+        keep_minimum_runs: 2
+
+    # 原来用 dev-drprasad/delete-older-releases@master，但它的 action.yml
+    # 至今还是 `using: node20` → 每次发版都吃一条 Node 20 弃用警告。
+    # 上游长期没跟进，改成 runner 自带的 gh CLI，行为等价：
+    #   keep_latest: 3  → 只留最新 3 个
+    #   delete_tags: true → --cleanup-tag 连 tag 一起删
+    - name: Remove old Releases
+      if: env.UPLOAD_RELEASE == 'true' && !cancelled()
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        echo "现有 release："
+        gh release list --limit 100
+        # 落文件再 while read：管道会进子 shell；且 `[ -z "$x" ] && continue`
+        # 在 bash -e 下整条返回 1 会直接杀脚本，必须写成 if。
+        gh release list --limit 100 --json tagName,createdAt \
+          --jq 'sort_by(.createdAt) | reverse | .[3:] | .[].tagName' > /tmp/old-tags.txt
+        while IFS= read -r tag; do
+          if [ -z "$tag" ]; then
+            continue
           fi
-          # ccache 命中率直接决定下次能快多少，打进日志方便复盘
-          if command -v ccache >/dev/null 2>&1; then
-            echo "::group::ccache stats"
-            ccache -s 2>/dev/null | head -14 || true
-            echo "::endgroup::"
-          fi
-          echo "status=success" >> "$GITHUB_OUTPUT"
-          df -hT /
-
-      - name: Save dl cache
-        if: success()
-        uses: actions/cache/save@v4
-        continue-on-error: true
-        with:
-          path: ${{ env.BUILD_ROOT }}/openwrt/dl
-          key: pt1500h01-dl-${{ steps.resolve.outputs.week }}
-
-      # 工具链/ccache 只在"没命中"时上传：命中过就不必再压一遍（cache 不可覆盖）
-      - name: Save toolchain & host tools cache
-        if: steps.compile.outputs.status == 'success' && steps.tc_restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        continue-on-error: true
-        with:
-          path: |
-            ${{ env.BUILD_ROOT }}/openwrt/staging_dir/host
-            ${{ env.BUILD_ROOT }}/openwrt/staging_dir/toolchain-*
-            ${{ env.BUILD_ROOT }}/openwrt/build_dir/toolchain-*
-          key: pt1500h01-tc-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
-
-      - name: Save ccache
-        if: steps.compile.outputs.status == 'success' && steps.ccache_restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        continue-on-error: true
-        with:
-          path: |
-            ${{ env.BUILD_ROOT }}/openwrt/.ccache
-            ${{ env.BUILD_ROOT }}/openwrt/staging_dir/ccache
-            ~/.ccache
-          key: pt1500h01-ccache-${{ env.SOURCE_HASH }}-${{ steps.resolve.outputs.cfg }}
-
-      # =========================================================
-      # 6. 产物校验：files/ 逐文件比对 rootfs + sysupgrade 可启动性
-      # =========================================================
-      - name: Verify image payload (rootfs files)
-        working-directory: ${{ env.BUILD_ROOT }}/openwrt
-        run: |
-          python3 - <<'PY'
-          import os, pathlib, sys
-          assets = pathlib.Path(os.environ["GITHUB_WORKSPACE"]) / "devices/pt1500-h01" / "files"
-          roots = list(pathlib.Path(".").glob("build_dir/target-*/root-rtl9617c*"))
-          if not roots:
-              sys.exit("ERROR: 找不到 build_dir/target-*/root-rtl9617c*")
-          root = roots[0]
-          files = [p for p in assets.rglob("*") if p.is_file()]
-          missing = []
-          for f in files:
-              rel = f.relative_to(assets)
-              tgt = root / rel
-              if not tgt.exists():
-                  missing.append(("MISSING", str(rel)))
-              elif tgt.read_bytes() != f.read_bytes():
-                  missing.append(("MISMATCH", str(rel)))
-          nbin = sum(1 for f in files if f.suffix == ".bin")
-          ntxt = sum(1 for f in files if f.suffix == ".txt")
-          print(f"payload check: {len(files)} files (bin={nbin}, txt={ntxt})")
-          if missing:
-              for kind, rel in missing[:20]:
-                  print(f"::error::{kind}: {rel}")
-              sys.exit(f"ERROR: {len(missing)} 个文件缺失或不符（WiFi 固件/射频表未进镜像）")
-
-          # 校准提取尺寸断言：驱动按 sizeof(struct rtl_ax_board_cal)=284 严格校验，
-          # 4096 整块提取会让 probe 直接 -EINVAL（真机已验证，这次无线全无的根因）。
-          # 防止旧版脚本混进镜像：284 必须在，4096 提取绝不允许出现。
-          print("FACTORY_BLOB: 跳过（H10 无 WiFi，镜像不含天线校准分区）")
-          bad_perm = []
-          for f in files:
-              rel = str(f.relative_to(assets))
-              if not rel.startswith(("etc/init.d/", "etc/uci-defaults/")):
-                  continue
-              tgt = root / rel
-              # 用权限位判断（CI 是 Linux；用 os.access 在 root 下对 644 也会返回
-              # True，会漏掉要抓的情况）。非 POSIX 环境（本地 Windows 预演）跳过。
-              if os.name == "posix" and not (tgt.stat().st_mode & 0o111):
-                  bad_perm.append(f"{rel} (mode {oct(tgt.stat().st_mode & 0o777)})")
-          if bad_perm:
-              for rel in bad_perm:
-                  print(f"::error::NOT_EXECUTABLE: {rel}")
-              sys.exit(f"ERROR: {len(bad_perm)} 个注入的 rootfs 脚本没有执行权限，首启不会运行")
-          print(f"ROOTFS_EXEC_OK=True (perm check {'enforced' if os.name == 'posix' else 'skipped: non-posix'})")
-
-          print("PAYLOAD_OK=True")
-          PY
-
-      - name: Verify sysupgrade bootability (FIT structure + fit0 bootargs)
-        working-directory: ${{ env.BUILD_ROOT }}/openwrt
-        run: |
-          set -e
-          # 按本次选择的机型精确匹配：defconfig 后只应有 1 个机型，
-          # 用变量而不是写死，保证与 diy-part2 的 TARGET_MODEL 一致。
-          ITB=$(find bin/targets -name "*${TARGET_MODEL}-squashfs-sysupgrade.itb" | head -1)
-          [ -n "$ITB" ] || {
-            echo "::error::未找到 ${TARGET_MODEL} 的 squashfs-sysupgrade.itb（产出的机型不对？）"
-            find bin/targets -name '*.itb' || true
-            exit 1
-          }
-          python3 "$GITHUB_WORKSPACE/devices/pt1500-h01/scripts/verify-fit-boot.py" "$ITB"
-          echo "FIT_BOOT_OK=True $ITB"
-
-      # =========================================================
-      # 7. 整理产物 + 校验和 + 发布
-      # =========================================================
-      - name: Organize files
-        id: organize
-        if: steps.compile.outputs.status == 'success'
-        run: |
-          cd "$BUILD_ROOT"/openwrt/bin/targets/*/*
-          rm -rf packages
-          # 防御：若其它机型仍被构建出来，产物里会混入非所选机型的固件，
-          # 用户极易刷错。只保留含 TARGET_MODEL 的文件，其它机型的 .itb/.bin 一律丢弃
-          # （用后缀判断而不是写死机型名：上游增减机型都不用改这里）。
-          for f in *; do
-            [ -f "$f" ] || continue
-            case "$f" in
-              *"${TARGET_MODEL}"*) continue ;;
-              *.itb|*.bin)
-                echo "drop 非所选机型($TARGET_MODEL)产物: $f"; rm -f -- "$f" ;;
-            esac
-          done
-          # 把本次实际生效的 .config 和构建元信息放进固件目录：
-          # 二者都会随 artifact / Release 一起发布（Release 传的是 $FIRMWARE/*）。
-          # 文件名保持上游默认（不加时间戳），Release 同名覆盖。
-          if [ -f "$GITHUB_WORKSPACE/Config-final.txt" ]; then
-            cp "$GITHUB_WORKSPACE/Config-final.txt" "./config-${TARGET_MODEL}.config"
-            echo "已附上本次 .config（$(wc -l < "./config-${TARGET_MODEL}.config") 行）"
-          else
-            echo "::warning::未找到 Config-final.txt，产物里不会有 .config"
-          fi
-          # 记录 feeds 各仓库的实际 commit：可复现的另一半在 feeds。
-          # 只记源码 SHA 不够——feeds 是浮动分支，内容天天在变，
-          # 源码 commit 相同但两天后编译，产物可能已经不同。
-          FEEDS_PINS=$(for d in "$BUILD_ROOT"/openwrt/feeds/*/; do
-            [ -d "$d/.git" ] || continue
-            printf '%s@%s ' "$(basename "$d")" "$(git -C "$d" rev-parse --short HEAD 2>/dev/null)"
-          done)
-          {
-            echo "MODEL=${TARGET_MODEL}"
-            echo "SOURCE=crysister/rtl9617c-immortalwrt@${SOURCE_FULL:-$SOURCE_HASH}"
-            echo "SOURCE_BRANCH=${REPO_BRANCH}"
-            echo "FEEDS=${FEEDS_PINS}"
-            echo "EXTRA_PLUGINS=${EXTRA_PLUGINS}"
-            echo "CONFIG_LINES=$(wc -l < "./config-${TARGET_MODEL}.config" 2>/dev/null || echo '?')"
-            echo "BUILD_TIME=$(date '+%Y-%m-%d %H:%M:%S %Z')"
-            echo "BUILD_RUN=${GITHUB_RUN_NUMBER:-local}"
-            echo "BUILD_URL=${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-unknown}/actions/runs/${GITHUB_RUN_ID:-0}"
-          } > build-info.txt
-          echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
-          echo "status=success" >> "$GITHUB_OUTPUT"
-
-      - name: Checksum firmware
-        if: steps.organize.outputs.status == 'success'
-        run: |
-          cd "$FIRMWARE"
-          # 产物保留上游默认文件名（不加时间戳）：Release 用固定 tag 滚动发布，
-          # 同名附件直接覆盖，不会越堆越多，也不依赖按时间戳匹配。
-          # 编译时间只写进 Release 说明与 build-info.txt，不进文件名。
-          echo "FW_TS=$(date '+%Y-%m-%d %H:%M:%S') (Shanghai)" >> "$GITHUB_ENV"
-          rm -f sha256sums
-          sha256sum * > sha256sums 2>/dev/null || true
-          ls -la
-
-      - name: Upload firmware artifact
-        if: steps.organize.outputs.status == 'success'
-        uses: actions/upload-artifact@v4
-        with:
-          name: pt1500-h01-fit-${{ env.TARGET_MODEL }}
-          path: ${{ env.FIRMWARE }}
-          retention-days: 30
-
-      # 只上传一个 artifact（上面那个全套）。之前还有个只装 .itb 的
-      # sysupgrade-itb-*，但整套 44.7 MB 里 itb 本身就占 44.6 MB，
-      # 单件包几乎不省空间，纯冗余。要刷机直接下这个全套包，
-      # 或者去 Release 拿不打包的裸 .itb。
-
-      - name: Upload build log (on failure)
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: pt1500-h01-build-log
-          path: build.log
-          retention-days: 14
-
-      - name: Generate release
-        id: tag
-        if: env.UPLOAD_RELEASE == 'true' && steps.compile.outputs.status == 'success'
-        run: |
-          if [ -z "$FIRMWARE" ] || [ -z "$(ls -A "$FIRMWARE" 2>/dev/null)" ]; then
-            echo "::warning::固件目录为空，跳过 Release"; exit 0
-          fi
-          # 固定 tag（滚动覆盖）：去掉厂商前缀、下划线转连字符
-          # youhua_pt1500_h01_2p5g -> pt1500-h01-2p5g
-          RELEASE_TAG="${TARGET_MODEL#*_}"
-          RELEASE_TAG="${RELEASE_TAG//_/-}"
-          {
-            echo "## ${TARGET_MODEL} 自动编译固件（UBI）"
-            echo ""
-            echo "| 项目 | 值 |"
-            echo "|---|---|"
-            echo "| 机型 | \`${TARGET_MODEL}\` |"
-            echo "| 源码 | crysister/rtl9617c-immortalwrt @ \`${SOURCE_HASH}\` |"
-            echo "| 编译时间 | ${FW_TS:-$(date '+%Y-%m-%d %H:%M:%S')} (Shanghai) |"
-            echo ""
-            echo '```'
-            (cd "$FIRMWARE" && sha256sum * 2>/dev/null | grep -v sha256sums)
-            echo '```'
-            echo ""
-            echo "> 刷入请用 \`*-${TARGET_MODEL}-squashfs-sysupgrade.itb\`（不要用 initramfs-recovery，"
-            echo "> 那是内存态恢复镜像，重启即失）。启动串口出现"
-            echo "> \`mapped 1 uImage.FIT filesystem sub-image as /dev/fit0\` 即为正常。"
-            echo ""
-            echo "> 本 Release 为滚动发布：每次编译完成后会删除不属于本次产物的旧附件，"
-            echo "> 只保留最新一次结果。需要旧版本请到 Actions 对应 run 的 Artifacts 下载"
-            echo "> （保留 30 天），或用旧的 commit 重新编译。"
-          } >> release.txt
-          echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
-          echo "status=success" >> "$GITHUB_OUTPUT"
-
-      # 先记下"本次产物清单"，上传成功后再按它反删其余附件。
-      # 顺序刻意是「先传后删」：万一上传失败，旧产物仍在，不会出现空 Release。
-      - name: Record release asset whitelist
-        id: keep
-        if: steps.tag.outputs.status == 'success'
-        run: |
-          set -eu
-          keep="$RUNNER_TEMP/release-keep.txt"
-          : > "$keep"
-          for f in "$FIRMWARE"/*; do
-            [ -f "$f" ] && basename "$f" >> "$keep"
-          done
-          sort -o "$keep" "$keep"
-          echo "本次产物 $(grep -c . "$keep" || true) 个："
-          cat "$keep"
-          echo "path=$keep" >> "$GITHUB_OUTPUT"
-
-      - name: Upload firmware to release
-        uses: softprops/action-gh-release@v2
-        if: steps.tag.outputs.status == 'success'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ steps.tag.outputs.release_tag }}
-          name: ${{ env.TARGET_MODEL }} UBI (rolling)
-          body_path: release.txt
-          make_latest: true
-          files: ${{ env.FIRMWARE }}/*
-          fail_on_unmatched_files: false
-
-      # 删除 Release 里不属于本次产物的旧附件（旧时间戳的 .itb 等）。
-      # 三道护栏，宁可不删也不误删：
-      #   1) 清单为空/不存在 -> 直接跳过（否则 grep 失败会被当成"不匹配"而删光）
-      #   2) 待删数 == 现有总数 -> 说明清单与附件完全不相交，多半是解析异常，中止
-      #   3) 单个删除失败只 warning：清理是"锦上添花"，不能把已成功的发布判成失败
-      - name: Prune stale release assets
-        if: steps.tag.outputs.status == 'success' && env.PRUNE_RELEASE == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.tag.outputs.release_tag }}
-          KEEP: ${{ steps.keep.outputs.path }}
-        run: |
-          set -eu
-          if [ -z "${KEEP:-}" ] || [ ! -s "$KEEP" ]; then
-            echo "::warning::本次产物清单为空，跳过清理（避免误删全部附件）"; exit 0
-          fi
-          if ! gh release view "$TAG" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/have.txt" 2>/dev/null; then
-            echo "::warning::读取 Release $TAG 的附件列表失败，跳过清理"; exit 0
-          fi
-          TOTAL=$(grep -c . "$RUNNER_TEMP/have.txt" || true)
-          KEPT=$(grep -c . "$KEEP" || true)
-          echo "Release $TAG 现有附件 $TOTAL 个，本次清单 $KEPT 个"
-
-          # 先算出待删清单，做"完全不相交"的兜底判断，再动手删
-          : > "$RUNNER_TEMP/stale.txt"
-          MATCH=0
-          while IFS= read -r name; do
-            [ -n "$name" ] || continue
-            if grep -Fqx -- "$name" "$KEEP"; then
-              MATCH=$((MATCH+1))
-            else
-              printf '%s\n' "$name" >> "$RUNNER_TEMP/stale.txt"
-            fi
-          done < "$RUNNER_TEMP/have.txt"
-          STALE=$(grep -c . "$RUNNER_TEMP/stale.txt" || true)
-
-          if [ "$TOTAL" -gt 0 ] && [ "$MATCH" -eq 0 ]; then
-            echo "::warning::清单与现有附件零交集（stale=$STALE/$TOTAL），疑似解析异常，中止清理"
-            exit 0
-          fi
-
-          REMOVED=0
-          FAILED=0
-          while IFS= read -r name; do
-            [ -n "$name" ] || continue
-            if gh release delete-asset "$TAG" "$name" --yes >/dev/null 2>&1; then
-              echo "removed: $name"; REMOVED=$((REMOVED+1))
-            else
-              echo "::warning::删除附件失败: $name"
-              FAILED=$((FAILED+1))
-            fi
-          done < "$RUNNER_TEMP/stale.txt"
-          echo "PRUNE_OK tag=$TAG before=$TOTAL kept=$KEPT stale=$STALE removed=$REMOVED failed=$FAILED"
-          {
-            echo "### Release 清理"
-            echo ""
-            echo "| 项目 | 值 |"
-            echo "|---|---|"
-            echo "| tag | \`$TAG\` |"
-            echo "| 清理前附件 | $TOTAL |"
-            echo "| 本次保留 | $KEPT |"
-            echo "| 已删除旧附件 | $REMOVED |"
-            echo "| 删除失败 | $FAILED |"
-          } >> "$GITHUB_STEP_SUMMARY"
+          echo "删除旧 release: $tag"
+          gh release delete "$tag" --yes --cleanup-tag || echo "警告：$tag 删除失败，跳过"
+        done < /tmp/old-tags.txt

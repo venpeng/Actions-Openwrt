@@ -22,7 +22,7 @@
 > 完整文件名为 `immortalwrt-zte-zx279133-zte_f7005mv3-squashfs-sysupgrade.bin`。
 
 **PT1500-H10 与 PT1500-H01 是同一块板**，硬件只差 H10 多一路电话口（FXS），其余完全相同，
-所以包集合与配置基本一致；两个 `build-*.yml` 只是各自固定对应机型的 profile，按机器选 workflow 即可。
+所以包集合与配置基本一致；`build-pt1500-h01.yml` 默认 profile 为 `youhua_pt1500_h01_2p5g`，需要时可在 `profile` 里切换。
 
 Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），源码为 `pbs05/ponwrt`，
 固定机型 `nokia_xg-040g-md-ubi`（目录 `devices/xg-040g-md/`），详见 `devices/xg-040g-md/README.md`。
@@ -31,9 +31,9 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 > —— 本仓库 `devices/xg-040g-md/` 的 workflow 结构、缓存策略与板级适配思路参考该仓库；
 > 源码指向上游 `pbs05/ponwrt`。
 
-> **PT1500-H01 上游参考仓库**：[lu-1991/rtl9617c-openwrt-CI](https://github.com/lu-1991/rtl9617c-openwrt-CI)
-> —— `devices/pt1500-h01/` 的 workflow 结构、板级定制与 FIT 启动校验参考该仓库，
-> 源码本体指向 `crysister/rtl9617c-immortalwrt`（分支可在 Run workflow 里切）。
+> **PT1500-H01 上游参考仓库**：[dhxdltx/Actions-OpenWrt-RTL9617C](https://github.com/dhxdltx/Actions-OpenWrt-RTL9617C)
+> —— `devices/pt1500-h01/` 的 workflow、diy 脚本、配置与缓存策略整体照搬该仓库，
+> 默认源码指向 `crysister/rtl9617c-immortalwrt@master`，附加插件按本机型清单精简。
 
 `yuzhii0718` 与 `padavanonly` 是**同一批机型的两份源码**（配置和脚本各存一份，互不影响），由 `build-x60.yml` 的 `source` 下拉切换。
 
@@ -48,6 +48,8 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 │   ├── build-acrh17.yml    ASUS ACRH17
 │   ├── build-f7005mv3.yml        ZTE F7005MV3
 │   ├── build-pt1500-h01.yml      友华 PT1500-H01（2.5G PON）
+│   ├── build-pt1500-h01-toolchain.yml  PT1500-H01 工具链缓存构建
+│   ├── update-checker-pt1500-h01.yml   PT1500-H01 上游提交巡检
 │   ├── build-040g-md.yml          Nokia XG-040G-MD（Airoha AN7581）
 │   ├── cache-clean.yml           缓存清理（手动模式 + 每周轮换）
 │   └── cache-keepalive.yml       缓存保活（每 3 天，防 7 天回收）
@@ -70,10 +72,11 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
     │   ├── config/extra-packages.config
     │   └── scripts/ci/*.sh              gen-config / verify-config / cache
     ├── pt1500-h01/
-    │   ├── configs/{pt-1500-h01,pt-1500-h01.reference,extra-packages}.config
+    │   ├── .github/actions/build-env/action.yml   编译环境准备
+    │   ├── .github/{required-packages.txt,scripts/toolchain-fingerprint.sh}
+    │   ├── configs/{rtl9617c,release}.config      基准配置 + 网络增强包
     │   ├── diy-part1.sh, diy-part2.sh
-    │   ├── files/                       注入 rootfs 的文件（uci-defaults、状态页覆盖层）
-    │   └── scripts/{preflight.sh,verify-fit-boot.py}
+    │   └── files/www/iptv.m3u8                    IPTV 列表
     └── xg-040g-md/                      Nokia XG-040G-MD（Airoha AN7581）
         ├── configs/{an7581,nokia_xg-040g-md-ubi,extra-packages}.config   1 个机型
         ├── diy-part1.sh, diy-part2.sh
@@ -92,7 +95,8 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 | `build-x60.yml` | `source`（padavanonly / yuzhii0718）、`branch`、`device`（X60 / X60-Pro）、`extra_plugins`、`scope`、`cache`、`upload_release` |
 | `build-acrh17.yml` | `extra_plugins`、`upload_release` |
 | `build-f7005mv3.yml` | `extra_plugins`、`cache`、`ccache`、`upload_release` |
-| `build-pt1500-h01.yml` | `source_branch`（默认 master）、`extra_plugins`、`upload_release`、`prune_release`、`build_initramfs` |
+| `build-pt1500-h01.yml` | `source`（默认 `crysister/rtl9617c-immortalwrt`）、`branch`（默认 auto）、`profile`（默认 `youhua_pt1500_h01_2p5g`）、`upload_release`、`reuse_toolchain` |
+| `build-pt1500-h01-toolchain.yml` | `source`、`branch`、`force_rebuild` |
 | `build-040g-md.yml` | `branch`（默认 master）、`extra_plugins`、`scope`、`prebuilt_host`、`ignore_cache`、`upload_release`、加密加速开关（机型固定 `nokia_xg-040g-md-ubi` / `an7581`，无需选 source/soc/profile） |
 | `cache-clean.yml` | `mode`（list / rollover / prefix / all）、`prefix` |
 
@@ -127,7 +131,7 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 
 ## 约定
 
-- 基础配置里只放平台必需包；可开关的插件放 `extra-packages.config`，由 `extra_plugins` 输入控制
-- 机型符号（`CONFIG_TARGET_*_DEVICE_*`）不进基础配置，由各机型的 `gen-config.sh` 在 defconfig 前追加
+- 基础配置里只放平台必需包；可开关的插件放 `extra-packages.config`，由 `extra_plugins` 输入控制（`pt1500-h01` 按新上游方式直接维护 `configs/rtl9617c.config`）
+- 机型符号（`CONFIG_TARGET_*_DEVICE_*`）由 workflow 在 defconfig 前统一锁定追加
 - 产物文件名保持上游默认（不加时间戳），Release 固定 tag 滚动覆盖
 - 每次构建把实际生效的 `.config`、`build-info.txt`（源码全 SHA + feeds commit）放进产物，便于复现

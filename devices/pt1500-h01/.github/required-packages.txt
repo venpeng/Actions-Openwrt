@@ -1,0 +1,154 @@
+# 本仓库（PT1500-H01 / RTL9617C）defconfig 之后必须为 =y 的包
+#
+# 语法：
+#   每行一个包名        → defconfig 后必须是 CONFIG_PACKAGE_<name>=y
+#   !name               → 必须**不**启用（防撞车）
+#   # 开头 / 空行        → 忽略
+#
+# 与 devices/pt1500-h01/configs/rtl9617c.config 实际启用的包一一对应。
+
+# ---------------------------------------------------------------
+# RTL9617C 原生 PON / PE 协处理器 / QoS-v2 硬件流控与 DPI
+# 注：omcproxy / rtl9617c-pon-control / rtl9617c-pe-offload 属于 H01
+#     的 DEVICE_PACKAGES，由 PER_DEVICE_ROOTFS=y 自动并入；其余仍校验。
+# ---------------------------------------------------------------
+rtl9617c-pon-control
+rtl9617c-pe-offload
+luci-app-rtl9617c-pon
+luci-app-rtl9617c-qos-v2
+luci-app-rtl9617c-pe
+luci-i18n-rtl9617c-pon-zh-cn
+luci-i18n-rtl9617c-qos-v2-zh-cn
+luci-i18n-rtl9617c-pe-zh-cn
+
+# ---------------------------------------------------------------
+# Web 界面与中文语言包
+# ---------------------------------------------------------------
+luci
+uhttpd
+uhttpd-mod-ubus
+luci-mod-system
+luci-theme-argon
+luci-theme-bootstrap
+luci-i18n-base-zh-cn
+luci-i18n-firewall-zh-cn
+luci-i18n-package-manager-zh-cn
+luci-compat
+luci-lua-runtime
+ucode-mod-lua
+
+# ---------------------------------------------------------------
+# 附加插件（用户指定清单）
+# ---------------------------------------------------------------
+autocore
+automount
+cpufreq
+luci-app-autoreboot
+luci-app-cpufreq
+luci-app-ddns
+ddns-scripts
+ddns-scripts-services
+ddns-scripts-cloudflare
+sing-box-tiny
+luci-app-homeproxy
+luci-i18n-homeproxy-zh-cn
+luci-app-rtp2httpd
+rtp2httpd
+luci-app-ttyd
+ttyd
+luci-app-upnp
+luci-i18n-upnp-zh-cn
+luci-app-wechatpush
+luci-app-wol
+etherwake
+
+# ---------------------------------------------------------------
+# 网络转发 / 硬件卸载 / 隧道 / BBR / 基础工具
+# ---------------------------------------------------------------
+kmod-nf-flow
+kmod-nft-bridge
+kmod-nft-offload
+kmod-nft-tproxy
+kmod-tun
+kmod-wireguard
+kmod-sched-cake
+kmod-tcp-bbr
+mount-utils
+iperf3
+ethtool
+ip-full
+curl
+htop
+mtr-nojson
+socat
+conntrack
+dnsmasq
+kmod-ifb
+kmod-sched-core
+kmod-sched-connmark
+kmod-sched-ctinfo
+kmod-nf-conntrack-netlink
+kmod-inet-diag
+kmod-usb-net
+kmod-usb-net-rndis
+kmod-usb-net-cdc-ncm
+kmod-usb-net-cdc-eem
+iptables-nft
+ip6tables-nft
+iptables-mod-conntrack-extra
+iptables-mod-ipopt
+iptables-mod-tproxy
+iptables-mod-socket
+ip6tables-mod-nat
+kmod-nft-socket
+kmod-nft-compat
+kmod-nft-queue
+kmod-ipt-ipset
+kmod-ipt-ipopt
+kmod-ipt-conntrack
+kmod-ipt-conntrack-extra
+kmod-ipt-tproxy
+kmod-ipt-nat
+kmod-ip6tables
+kmod-ipt-nat6
+kmod-dummy
+libopenssl-conf
+ipset
+nftables-json
+openwrt-keyring
+ca-bundle
+libatomic
+libstdcpp
+libpthread
+librt
+kmod-ovpn-backports
+
+# ---------------------------------------------------------------
+# 防撞车：不启用 tailscale、完整版 sing-box、Docker 及互斥包
+# ---------------------------------------------------------------
+!tailscale
+!luci-app-tailscale-community
+!sing-box
+!luci-app-airoha-npu
+!luci-app-rtl9617c-qos
+!dnsmasq-full
+!dnsmasq_full_ipset
+!docker
+!dockerd
+!luci-app-dockerman
+!luci-i18n-dockerman-zh-cn
+!docker-compose
+
+# ---------------------------------------------------------------
+# IPTV v2 融合套件（rtl9617c feed: luci-app-rtl9617c-iptv-v2）
+# 注：WITH_RTP2HTTPD 保持显式关闭；rtp2httpd 由附加插件单独启用。
+# ---------------------------------------------------------------
+luci-app-rtl9617c-iptv-v2
+rtl9617c-iptv-m2u-joiner
+rtl9617c-iptv-msd
+!luci-app-rtl9617c-iptv-v2_WITH_RTP2HTTPD
+
+# ---------------------------------------------------------------
+# 状态页温度挂件（rtl9617c_toys feed）
+# ---------------------------------------------------------------
+luci-app-rtl9617c-status-temp
