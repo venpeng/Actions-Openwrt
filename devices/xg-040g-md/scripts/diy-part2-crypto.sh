@@ -21,8 +21,9 @@ append_pkg() {
 }
 
 # ---------------------------------------------------------------- 开关默认值
-: "${OPT_CRYPTO_ARM64CE:=0}"
-: "${OPT_CRYPTO_CHACHA:=0}"
+# 与 workflow 输入默认一致：ARM64CE=1 / ChaCha=1 / EIP93=0
+: "${OPT_CRYPTO_ARM64CE:=1}"
+: "${OPT_CRYPTO_CHACHA:=1}"
 : "${OPT_CRYPTO_EIP93:=0}"
 
 echo "::group::加密加速可选包 (ARM64CE=$OPT_CRYPTO_ARM64CE CHACHA=$OPT_CRYPTO_CHACHA EIP93=$OPT_CRYPTO_EIP93)"

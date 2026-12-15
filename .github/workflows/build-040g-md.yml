@@ -41,8 +41,9 @@ env:
   BUILD_SCOPE: ${{ github.event.inputs.scope || 'firmware' }}
   IGNORE_CACHE: ${{ github.event.inputs.ignore_cache || 'false' }}
   EXTRA_PLUGINS: ${{ github.event.inputs.extra_plugins || 'true' }}
-  OPT_CRYPTO_ARM64CE: ${{ github.event.inputs.opt_arm64ce == '1' && '1' || '0' }}
-  OPT_CRYPTO_CHACHA:  ${{ github.event.inputs.opt_chacha  == '1' && '1' || '0' }}
+  # 默认值：ARM64CE=1 / ChaCha=1 / EIP93=0；未传输入（含 repository_dispatch）也按默认值
+  OPT_CRYPTO_ARM64CE: ${{ github.event.inputs.opt_arm64ce == '0' && '0' || '1' }}
+  OPT_CRYPTO_CHACHA:  ${{ github.event.inputs.opt_chacha  == '0' && '0' || '1' }}
   OPT_CRYPTO_EIP93:   ${{ github.event.inputs.opt_eip93   == '1' && '1' || '0' }}
 
 on:
@@ -56,7 +57,7 @@ on:
       opt_arm64ce:
         description: 'arm64 汇编加密实现（AN7581 走 NEON 位切片 / AN7583 走 CE，按 SoC 自动选）'
         required: false
-        default: '0'
+        default: '1'
         type: choice
         options:
           - '0'
@@ -65,7 +66,7 @@ on:
       opt_chacha:
         description: 'ChaCha20-Poly1305 NEON（Xray / sing-box / WireGuard 推荐）。注：机型 configs 里 chacha20 三个包本就默认 =y，此开关主要额外带 gcm/ccm/ctr/xts'
         required: false
-        default: '0'
+        default: '1'
         type: choice
         options:
           - '0'

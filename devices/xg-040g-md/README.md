@@ -34,7 +34,7 @@
 | `prebuilt_host` | `true`（默认）/ `false` | `true` 用 runner 的 Go/Rust/LLVM，快 1.5~2.5 小时；`false` 全部从源码编，产物可复现 |
 | `ignore_cache` | `false` / `true` | 跳过缓存恢复强制重编（仍会存新一代） |
 | `upload_release` | `true` / `false` | `false` 只留 Artifact |
-| `opt_arm64ce` / `opt_chacha` / `opt_eip93` | `0` / `1` | 加密加速，见文末 |
+| `opt_arm64ce` / `opt_chacha` / `opt_eip93` | 默认 `1` / `1` / `0` | 加密加速，见文末 |
 | `extra_plugins` | `false`（默认）/ `true` | 额外插件。清单在 `configs/extra-packages.config`：开=逐条写入，关=逐条写成 `not set` |
 
 ### 四个工作流
@@ -210,11 +210,11 @@ ls -l /lib/firmware/airoha/   # 两个 bin 在位
 
 ## 加密加速（可选）
 
-| 开关 | 建议 | 适用 |
+| 开关 | 默认 / 建议 | 适用 |
 |---|---|---|
-| `opt_arm64ce` | 改 `1` | IPSec / OpenVPN / TLS / dm-crypt，几乎总是开 |
-| `opt_chacha` | 改 `1` | 跑 Xray / sing-box / WireGuard |
-| `opt_eip93` | 保持 `0` | 只有大块 IPSec / 大文件 TLS 才有收益 |
+| `opt_arm64ce` | 默认 `1` | IPSec / OpenVPN / TLS / dm-crypt，几乎总是开 |
+| `opt_chacha` | 默认 `1` | 跑 Xray / sing-box / WireGuard |
+| `opt_eip93` | 默认 `0`（保持关） | 只有大块 IPSec / 大文件 TLS 才有收益 |
 
 **AN7581 和 AN7583 不一样**：AN7581 的 `/proc/cpuinfo` 里没有 `aes`，`/proc/crypto` 只有 `aes-generic`，单核 AES-128-GCM 约 32 MB/s，只能走 NEON 位切片（`AES_ARM64_BS`）；AN7583 有 `aes pmull sha1 sha2`，同样测试约 548 MB/s，可以走 Crypto Extensions。脚本读 `.config` 自动判断，不用手动切。
 
