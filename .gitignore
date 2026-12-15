@@ -9,7 +9,7 @@ out
 gen
 .workbuddy
 
-# PonWrt 排查用（随 devices/ponwrt 一起迁入）
+# PonWrt 排查用（随 devices/xg-040g-md 一起迁入）
 /_*
 /build-logs/
 *.zip

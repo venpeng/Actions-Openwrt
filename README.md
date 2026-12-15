@@ -24,13 +24,12 @@
 **PT1500-H10 与 PT1500-H01 是同一块板**，硬件只差 H10 多一路电话口（FXS），其余完全相同，
 所以包集合与配置基本一致；两个 `build-*.yml` 只是各自固定对应机型的 profile，按机器选 workflow 即可。
 
-PonWrt 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），profile 默认 `nokia_xg-040g-md-ubi`，
-详见 `devices/ponwrt/README.md`。除本机外的 AN7581/AN7583 机型（fiberhome / gemtek / unionman /
-znxt / h3c）在该 workflow 的 `profile` 下拉里同样可选。
+Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），源码为 `pbs05/ponwrt`，
+固定机型 `nokia_xg-040g-md-ubi`（目录 `devices/xg-040g-md/`），详见 `devices/xg-040g-md/README.md`。
 
-> **PonWrt 上游参考仓库**：[qwe-qaq/Actions-OpenWrt-AN758X](https://github.com/qwe-qaq/Actions-OpenWrt-AN758X)
-> —— 本仓库 `devices/ponwrt/` 的 workflow 结构、缓存策略与板级适配思路参考该仓库；
-> 源码默认指向上游 `pbs05/ponwrt`，需要 AN4475-G2 / `wifi7-an4475` 板级时把 `source` 切到 `qwe-qaq/ponwrt`。
+> **Nokia XG-040G-MD 上游参考仓库**：[qwe-qaq/Actions-OpenWrt-AN758X](https://github.com/qwe-qaq/Actions-OpenWrt-AN758X)
+> —— 本仓库 `devices/xg-040g-md/` 的 workflow 结构、缓存策略与板级适配思路参考该仓库；
+> 源码指向上游 `pbs05/ponwrt`。
 
 > **PT1500-H01 上游参考仓库**：[lu-1991/rtl9617c-openwrt-CI](https://github.com/lu-1991/rtl9617c-openwrt-CI)
 > —— `devices/pt1500-h01/` 的 workflow 结构、板级定制与 FIT 启动校验参考该仓库，
@@ -75,7 +74,7 @@ znxt / h3c）在该 workflow 的 `profile` 下拉里同样可选。
     │   ├── diy-part1.sh, diy-part2.sh
     │   ├── files/                       注入 rootfs 的文件（uci-defaults、状态页覆盖层）
     │   └── scripts/{preflight.sh,verify-fit-boot.py}
-    └── ponwrt/                          Nokia XG-040G-MD（Airoha AN7581，从 Actions-Ponwrt 迁入）
+    └── xg-040g-md/                      Nokia XG-040G-MD（Airoha AN7581）
         ├── configs/{an7581,nokia_xg-040g-md-ubi,extra-packages}.config   1 个机型
         ├── diy-part1.sh, diy-part2.sh
         ├── files/                       注入 rootfs 的文件

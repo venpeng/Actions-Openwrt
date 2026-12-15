@@ -1,12 +1,12 @@
 # =============================================================
 # PonWrt / Nokia XG-040G-MD（AN7581）
 #
-# 定制层在 devices/ponwrt/（从 Actions-Ponwrt 的 master 迁移，2026-12-12）：
-#   devices/ponwrt/configs/    an7581.config（SoC 通用）+ nokia_xg-040g-md-ubi.config + extra-packages.config
-#   devices/ponwrt/scripts/    pwrt-cache.sh / patch-*.sh / prepare-*.sh
-#   devices/ponwrt/files/      rootfs 覆盖文件
-#   devices/ponwrt/packages/   仓库内自带的包（xxeasymesh 等）
-#   devices/ponwrt/diy-part1.sh / diy-part2.sh
+# 定制层在 devices/xg-040g-md/（从 Actions-Ponwrt 的 master 迁移，2026-12-12）：
+#   devices/xg-040g-md/configs/    an7581.config（SoC 通用）+ nokia_xg-040g-md-ubi.config + extra-packages.config
+#   devices/xg-040g-md/scripts/    pwrt-cache.sh / patch-*.sh / prepare-*.sh
+#   devices/xg-040g-md/files/      rootfs 覆盖文件
+#   devices/xg-040g-md/packages/   仓库内自带的包（xxeasymesh 等）
+#   devices/xg-040g-md/diy-part1.sh / diy-part2.sh
 #
 # 本 workflow 与 build-acrh17 / build-f7005mv3 / build-pt1500-h01 / build-x60
 # 完全独立：各自只读自己 devices/<机型>/ 下的文件，缓存 key 也按机型隔离。
@@ -20,8 +20,8 @@ env:
   SOURCE: pbs05/ponwrt
   REPO_URL: https://github.com/pbs05/ponwrt
   FEEDS_CONF: ''
-  DIY_P1_SH: devices/ponwrt/diy-part1.sh
-  DIY_P2_SH: devices/ponwrt/diy-part2.sh
+  DIY_P1_SH: devices/xg-040g-md/diy-part1.sh
+  DIY_P2_SH: devices/xg-040g-md/diy-part2.sh
   UPLOAD_BIN_DIR: false
   UPLOAD_FIRMWARE: true
   UPLOAD_RELEASE: ${{ github.event.inputs.upload_release || 'true' }}
@@ -82,7 +82,7 @@ on:
           - '1'
 
       extra_plugins:
-        description: '编译额外插件（清单：devices/ponwrt/configs/extra-packages.config）'
+        description: '编译额外插件（清单：devices/xg-040g-md/configs/extra-packages.config）'
         required: true
         default: 'true'
         type: choice
@@ -166,7 +166,7 @@ jobs:
           # DEVICE_NAME 同时决定 artifact 名 / Release tag / 旧 tag 清理三处；
           # 末尾带 host 模式，source 与 prebuilt 并行时产物不互相覆盖。
           echo "DEVICE_NAME=ponwrt-${SOC}-${PROFILE}-${HOST_MODE}" >> "$GITHUB_ENV"
-          echo "CONFIG_FILE=devices/ponwrt/configs/${PROFILE}.config" >> "$GITHUB_ENV"
+          echo "CONFIG_FILE=devices/xg-040g-md/configs/${PROFILE}.config" >> "$GITHUB_ENV"
 
           echo "========================================"
           echo "SoC      : $SOC"
@@ -174,7 +174,7 @@ jobs:
           echo "Source   : ${SOURCE} (${REPO_URL})"
           echo "Branch   : ${REPO_BRANCH}"
           echo "Scope    : ${BUILD_SCOPE}"
-          echo "Plugins  : extra=${EXTRA_PLUGINS}（清单 devices/ponwrt/configs/extra-packages.config）"
+          echo "Plugins  : extra=${EXTRA_PLUGINS}（清单 devices/xg-040g-md/configs/extra-packages.config）"
           echo "Crypto   : ARM64CE=${OPT_CRYPTO_ARM64CE} CHACHA=${OPT_CRYPTO_CHACHA} EIP93=${OPT_CRYPTO_EIP93}"
           echo "========================================"
 
@@ -204,8 +204,8 @@ jobs:
             rsync file wget curl git subversion 2>/dev/null || true
 
           # 优先用入仓脚本，避免 curl|bash 的供应链风险
-          if [ -x "$GITHUB_WORKSPACE/devices/ponwrt/scripts/init_build_environment.sh" ]; then
-            bash "$GITHUB_WORKSPACE/devices/ponwrt/scripts/init_build_environment.sh" || true
+          if [ -x "$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/init_build_environment.sh" ]; then
+            bash "$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/init_build_environment.sh" || true
           else
             sudo bash -c 'bash <(curl -sL https://build-scripts.immortalwrt.org/init_build_environment.sh)' || true
           fi
@@ -242,7 +242,7 @@ jobs:
       - name: Compute cache key
         id: cache-key
         run: |
-          S="$GITHUB_WORKSPACE/devices/ponwrt/scripts/pwrt-cache.sh"
+          S="$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/pwrt-cache.sh"
           [ -f "$S" ] || { echo "::error::缺 $S"; exit 1; }
           dos2unix "$S" 2>/dev/null || true
           chmod +x "$S"
@@ -305,7 +305,7 @@ jobs:
             exit 0
           fi
 
-          if bash "$GITHUB_WORKSPACE/devices/ponwrt/scripts/pwrt-cache.sh" unpack "$CACHE_ROOT" "./$ASSET"; then
+          if bash "$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/pwrt-cache.sh" unpack "$CACHE_ROOT" "./$ASSET"; then
             rm -f "./$ASSET"
             echo "restored=true" >> "$GITHUB_OUTPUT"
             # 资产名去掉 .tzst 等于本次 key，才算「这份缓存就是当前提交编的」
@@ -333,7 +333,7 @@ jobs:
           echo "来源: $RESTORED_FROM"
           echo "actions/cache 精确命中: ${{ steps.cache-restore.outputs.cache-hit }}"
           echo "Release 备份恢复: ${{ steps.release-restore.outputs.restored }} / key=${{ steps.release-restore.outputs.restored_key }}"
-          bash "$GITHUB_WORKSPACE/devices/ponwrt/scripts/pwrt-cache.sh" prepare "$CACHE_ROOT"
+          bash "$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/pwrt-cache.sh" prepare "$CACHE_ROOT"
 
       - name: Restore dl cache
         id: dl-restore
@@ -372,7 +372,7 @@ jobs:
       - name: Un-hide fitblk package (source patch)
         run: |
           cd "$BUILD_ROOT/openwrt"
-          S="$GITHUB_WORKSPACE/devices/ponwrt/scripts/patch-fitblk-prompt.sh"
+          S="$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/patch-fitblk-prompt.sh"
           [ -f "$S" ] || { echo "::warning::缺 $S，跳过 fitblk 补丁"; exit 0; }
           dos2unix "$S" 2>/dev/null || true
           sh "$S" "$BUILD_ROOT/openwrt"
@@ -383,7 +383,7 @@ jobs:
         continue-on-error: true
         run: |
           cd "$BUILD_ROOT/openwrt"
-          S="$GITHUB_WORKSPACE/devices/ponwrt/scripts/patch-cargo-offline.sh"
+          S="$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/patch-cargo-offline.sh"
           [ -f "$S" ] || { echo "::warning::缺 $S，跳过"; exit 0; }
           dos2unix "$S" 2>/dev/null || true
           bash "$S" "$BUILD_ROOT/openwrt"
@@ -392,7 +392,7 @@ jobs:
       - name: Load custom configuration
         run: |
           cd "$BUILD_ROOT/openwrt"
-          [ -e "$GITHUB_WORKSPACE/devices/ponwrt/files" ] && cp -r "$GITHUB_WORKSPACE/devices/ponwrt/files" files
+          [ -e "$GITHUB_WORKSPACE/devices/xg-040g-md/files" ] && cp -r "$GITHUB_WORKSPACE/devices/xg-040g-md/files" files
 
           # git 可能在 checkout 时丢掉 exec bit，rpcd 就执行不了 tempinfo
           [ -d files/sbin ] && chmod +x files/sbin/* 2>/dev/null
@@ -411,8 +411,8 @@ jobs:
             clean_cfg "$GITHUB_WORKSPACE/${CONFIG_FILE}" > "$EXP"
             cat "$EXP" >> .config
             echo "✅ 已追加机型配置: ${CONFIG_FILE}（行尾注释已剥离）"
-          elif [ -e "$GITHUB_WORKSPACE/devices/ponwrt/configs/${SOC}.config" ]; then
-            clean_cfg "$GITHUB_WORKSPACE/devices/ponwrt/configs/${SOC}.config" > "$EXP"
+          elif [ -e "$GITHUB_WORKSPACE/devices/xg-040g-md/configs/${SOC}.config" ]; then
+            clean_cfg "$GITHUB_WORKSPACE/devices/xg-040g-md/configs/${SOC}.config" > "$EXP"
             cat "$EXP" >> .config
             echo "✅ 已追加 SoC 通用配置（行尾注释已剥离）"
           else
@@ -420,13 +420,13 @@ jobs:
             exit 1
           fi
 
-          # 额外插件：devices/ponwrt/configs/extra-packages.config 是 kconfig / diffconfig 语法，
+          # 额外插件：devices/xg-040g-md/configs/extra-packages.config 是 kconfig / diffconfig 语法，
           # 一行一个 CONFIG_符号=值，逐条写进 .config（等价于手工 menuconfig）。
           # 开关开/关都要写：关 = 逐条写成 "not set"，否则机型 config 里残留的 =y
           # 会让「已关闭额外插件」看起来没生效。必须在 defconfig 之前。
-          EXTRA_CONF="$GITHUB_WORKSPACE/devices/ponwrt/configs/extra-packages.config"
+          EXTRA_CONF="$GITHUB_WORKSPACE/devices/xg-040g-md/configs/extra-packages.config"
           if [ ! -f "$EXTRA_CONF" ]; then
-            echo "::warning::未找到 devices/ponwrt/configs/extra-packages.config，跳过额外插件"
+            echo "::warning::未找到 devices/xg-040g-md/configs/extra-packages.config，跳过额外插件"
           else
             if [ "${EXTRA_PLUGINS}" = "true" ]; then EXTRA_MODE=on; else EXTRA_MODE=off; fi
             EXTRA_CNT=0
@@ -450,7 +450,7 @@ jobs:
               fi
               EXTRA_CNT=$((EXTRA_CNT + 1))
             done < "$EXTRA_CONF"
-            echo "✅ 额外插件: ${EXTRA_MODE}（清单 ${EXTRA_CNT} 项，来源 devices/ponwrt/configs/extra-packages.config）"
+            echo "✅ 额外插件: ${EXTRA_MODE}（清单 ${EXTRA_CNT} 项，来源 devices/xg-040g-md/configs/extra-packages.config）"
           fi
 
       - name: Apply device profile
@@ -499,7 +499,7 @@ jobs:
         continue-on-error: true
         run: |
           cd "$BUILD_ROOT/openwrt"
-          S="$GITHUB_WORKSPACE/devices/ponwrt/scripts/prepare-build-host.sh"
+          S="$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/prepare-build-host.sh"
           [ -f "$S" ] || { echo "::warning::缺 $S，跳过 host 加速"; exit 0; }
           dos2unix "$S" 2>/dev/null || true
           bash "$S" "$BUILD_ROOT/openwrt"
@@ -509,7 +509,7 @@ jobs:
         continue-on-error: true
         run: |
           cd "$BUILD_ROOT/openwrt"
-          S="$GITHUB_WORKSPACE/devices/ponwrt/scripts/prepare-rust.sh"
+          S="$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/prepare-rust.sh"
           [ -f "$S" ] || { echo "::warning::缺 $S，跳过 rust 预编译"; exit 0; }
           dos2unix "$S" 2>/dev/null || true
           bash "$S" "$BUILD_ROOT/openwrt"
@@ -524,7 +524,7 @@ jobs:
 
           # ⚠ 不要 `make defconfig 2>&1 | tail -5`：退出码取的是 tail 的 0，失败被吞，
           # 后面就会拿半展开的 .config 报「检查 feeds 是否完整」，方向全错。
-          S="$GITHUB_WORKSPACE/devices/ponwrt/scripts/defconfig.sh"
+          S="$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/defconfig.sh"
           [ -f "$S" ] || { echo "::error::缺 $S"; exit 1; }
           dos2unix "$S" 2>/dev/null || true
           bash "$S" "$PWD"
@@ -655,7 +655,7 @@ jobs:
                     SKIP_REMOVED="$SKIP_REMOVED $p"
                     if ! grep -qx "CONFIG_PACKAGE_${p}=y" .config && \
                        ! grep -qx "CONFIG_PACKAGE_${p}=m" .config; then
-                      echo "::warning::$p 被 -pkg 减掉且未编出；若 apk 组装时报删除不存在的包，在 devices/ponwrt/configs/${PROFILE}.config 补 CONFIG_PACKAGE_${p}=y"
+                      echo "::warning::$p 被 -pkg 减掉且未编出；若 apk 组装时报删除不存在的包，在 devices/xg-040g-md/configs/${PROFILE}.config 补 CONFIG_PACKAGE_${p}=y"
                     fi
                     continue
                     ;;
@@ -700,7 +700,7 @@ jobs:
                 echo "  A) 包确实不存在/被 feeds 剔除 → tmp/.packageinfo 里是 0 条"
                 echo "  B) 包存在但符号没被 default y 带起来 → 元数据陈旧（tmp/ 残留）"
                 echo "  C) 包是 HIDDEN（Makefile 里 HIDDEN:=1）→ Kconfig 无 prompt，.config 里写 =y 会被丢弃"
-                echo "临时解: 在 devices/ponwrt/configs/${PROFILE}.config 里补 CONFIG_PACKAGE_<包>=y"
+                echo "临时解: 在 devices/xg-040g-md/configs/${PROFILE}.config 里补 CONFIG_PACKAGE_<包>=y"
                 echo "根治:   rm -rf tmp/ 后重跑 defconfig（.packageinfo / .config-package.in 都会重建）"
                 echo "HIDDEN: 需先解除包 Makefile 里的 HIDDEN:=1（fitblk 由 scripts/patch-fitblk-prompt.sh 处理）"
                 exit 1
@@ -766,7 +766,7 @@ jobs:
             done
             if [ -n "$W7_CONFLICT" ]; then
               echo "::error::vendor Wi-Fi 7 模式下仍启用 mt76/mac80211 包:$W7_CONFLICT"
-              echo "::error::请从 devices/ponwrt/configs/fiberhome_an4475-g2-wifi7.config 移除这些 =y"
+              echo "::error::请从 devices/xg-040g-md/configs/fiberhome_an4475-g2-wifi7.config 移除这些 =y"
               exit 1
             fi
             echo "✅ mt76/mac80211 冲突包未启用"
@@ -781,7 +781,7 @@ jobs:
             if grep -q "^CONFIG_PACKAGE_iwinfo=y" .config; then
               echo "::error::CONFIG_PACKAGE_iwinfo=y 与 iwinfo-ucode 互斥，会让 iwinfo-ucode 被静默剔除"
               echo "::error::25.12 起 /usr/bin/iwinfo 由 wifi-scripts(files-ucode) 提供，iwinfo 包是空壳；"
-              echo "::error::请把 devices/ponwrt/configs/fiberhome_an4475-g2-wifi7.config 里它改成 '# CONFIG_PACKAGE_iwinfo is not set'"
+              echo "::error::请把 devices/xg-040g-md/configs/fiberhome_an4475-g2-wifi7.config 里它改成 '# CONFIG_PACKAGE_iwinfo is not set'"
               exit 1
             fi
             grep -q "^CONFIG_WIFI_SCRIPTS_UCODE=y" .config \
@@ -796,7 +796,7 @@ jobs:
             #          owned by wifi-scripts-1.0-r4
             if grep -q "^CONFIG_WIFI_SCRIPT_SUPPORT=y" .config; then
               echo "::error::CONFIG_WIFI_SCRIPT_SUPPORT=y 会让 wifi-profile 抢 /sbin/wifi（属于 wifi-scripts）"
-              echo "::error::请在 devices/ponwrt/configs/fiberhome_an4475-g2-wifi7.config 里写"
+              echo "::error::请在 devices/xg-040g-md/configs/fiberhome_an4475-g2-wifi7.config 里写"
               echo "::error::  '# CONFIG_WIFI_SCRIPT_SUPPORT is not set'（wifi_jedi/lua 是 mtwifi-cfg 路线）"
               exit 1
             fi
@@ -809,7 +809,7 @@ jobs:
             # 这种错误纯文本就能查，用一个几十行的脚本提前到这一步。
             DTS="target/linux/airoha/dts/an7581-nokia_xg-040g-md-ubi.dts"
             if [ -f "$DTS" ]; then
-              python3 "$GITHUB_WORKSPACE/devices/ponwrt/scripts/check-dts-refs.py" "$DTS" || {
+              python3 "$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/check-dts-refs.py" "$DTS" || {
                 echo "::error::修 $DTS 里报出来的 &label 拼写，别等 65 分钟后的 dtc"
                 exit 1
               }
@@ -819,23 +819,23 @@ jobs:
           fi
 
           # 代理插件校验（只警告）：kconfig 只认 CONFIG_PACKAGE_x=y，
-          # 且 profile=<机型> 时 devices/ponwrt/configs/<SoC>.config 完全不参与。
+          # 且 profile=<机型> 时 devices/xg-040g-md/configs/<SoC>.config 完全不参与。
           PROXY_MISS=""
           for p in luci-app-passwall xray-core sing-box; do
             grep -qx "CONFIG_PACKAGE_${p}=y" .config || PROXY_MISS="$PROXY_MISS $p"
           done
           if [ -n "$PROXY_MISS" ]; then
             echo "::warning::以下插件没进 .config:$PROXY_MISS（固件里不会有，源码和索引都是好的）"
-            echo "        改 devices/ponwrt/configs/${PROFILE}.config：写成 CONFIG_PACKAGE_<名>=y，行首不要带 #"
+            echo "        改 devices/xg-040g-md/configs/${PROFILE}.config：写成 CONFIG_PACKAGE_<名>=y，行首不要带 #"
           else
             echo "✅ 代理插件校验通过（passwall / xray / sing-box 均为 =y）"
           fi
 
-          # 额外插件复核（只警告）。清单以 devices/ponwrt/configs/extra-packages.config 为唯一来源，
+          # 额外插件复核（只警告）。清单以 devices/xg-040g-md/configs/extra-packages.config 为唯一来源，
           # 不在 workflow 里维护第二份包名列表 —— 两份迟早会漂移。
           # 开：defconfig 会静默剔除 feeds 里没有的包，这里列出没进 .config 的；
           # 关：确认没有漏网的 =y（机型 config 里残留同名 =y 时，这里能抓到）。
-          EXTRA_CONF="$GITHUB_WORKSPACE/devices/ponwrt/configs/extra-packages.config"
+          EXTRA_CONF="$GITHUB_WORKSPACE/devices/xg-040g-md/configs/extra-packages.config"
           if [ -f "$EXTRA_CONF" ]; then
             EXTRA_PKGS=$(tr -d '\r' < "$EXTRA_CONF" \
               | grep -E '^CONFIG_PACKAGE_[A-Za-z0-9_+-]+=' \
@@ -1033,7 +1033,7 @@ jobs:
           done
 
           # ★ 立刻冻一次 build_dir 戳：后面还有最长 200 分钟的编译，超时就没戳了
-          bash "$GITHUB_WORKSPACE/devices/ponwrt/scripts/pwrt-cache.sh" freeze "$CACHE_ROOT" || true
+          bash "$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/pwrt-cache.sh" freeze "$CACHE_ROOT" || true
 
       # 工具链一编完就存一次，别等编译结束（超时被 cancel 就白编）。
       # ⚠ key 必须带 -early：一个 key 只能存一次，同 key 会把完整版挡在门外。
@@ -1336,7 +1336,7 @@ jobs:
                 else
                   echo "::error::这不是 N 个包各自 KCONFIG 没开；先看 package-install.log 的首错。"
                   echo "::error::最常见：apk 组装 rootfs 时删除一个未编出的包（DEVICE_PACKAGES 的 -pkg 减项），"
-                  echo "::error::        在 devices/ponwrt/configs/${PROFILE}.config 补 CONFIG_PACKAGE_<包>=y 让包编出来即可。"
+                  echo "::error::        在 devices/xg-040g-md/configs/${PROFILE}.config 补 CONFIG_PACKAGE_<包>=y 让包编出来即可。"
                 fi
               else
                 MISSING=""; N=0
@@ -1370,7 +1370,7 @@ jobs:
           echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> "$GITHUB_ENV"
 
           # 再冻一次：target 阶段顺带编出的 host 包（python3 等）只有这时才有戳
-          bash "$GITHUB_WORKSPACE/devices/ponwrt/scripts/pwrt-cache.sh" freeze "$CACHE_ROOT" || true
+          bash "$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/pwrt-cache.sh" freeze "$CACHE_ROOT" || true
 
       # 独立成步、条件写 failure()：只在 if 里写 `steps.x.outcome == 'failure'` 会被
       # 隐式加上 success()，编译一失败本步直接 skipped —— 日志、注解、Summary 全丢。
@@ -1508,7 +1508,7 @@ jobs:
           # .ccache 没启用时会是空目录，tar 里只有 staging_dir 两个大件
           which zstd >/dev/null 2>&1 || sudo -E apt-get -yqq install zstd >/dev/null 2>&1 || true
 
-          if ! bash "$GITHUB_WORKSPACE/devices/ponwrt/scripts/pwrt-cache.sh" pack "$CACHE_ROOT" "$CACHE_ROOT/$TARBALL"; then
+          if ! bash "$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/pwrt-cache.sh" pack "$CACHE_ROOT" "$CACHE_ROOT/$TARBALL"; then
             echo "::warning::打包失败，跳过 Release 备份"
             exit 0
           fi
@@ -1693,6 +1693,6 @@ jobs:
       - name: Roll cache generations
         continue-on-error: true
         run: |
-          S="$GITHUB_WORKSPACE/devices/ponwrt/scripts/pwrt-cache.sh"
+          S="$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/pwrt-cache.sh"
           dos2unix "$S" 2>/dev/null || true
           bash "$S" rollover
