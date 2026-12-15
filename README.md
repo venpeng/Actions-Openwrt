@@ -93,10 +93,10 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 |---|---|
 | `build-x60.yml` | `source`（padavanonly / yuzhii0718）、`branch`、`device`（X60 / X60-Pro）、`extra_plugins`、`scope`、`cache`、`upload_release` |
 | `build-acrh17.yml` | `extra_plugins`、`upload_release` |
-| `build-f7005mv3.yml` | `extra_plugins`、`cache`、`ccache`、`upload_release` |
+| `build-f7005mv3.yml` | `source_branch`（默认 next）、`extra_plugins`、`cache`、`ccache`、`upload_release` |
 | `build-pt1500-h01.yml` | `branch`（默认 master）、`upload_release`、`reuse_toolchain`（源码固定 `crysister/rtl9617c-immortalwrt`，机型固定 `youhua_pt1500_h01_2p5g`，配置固定 `configs/rtl9617c.config`） |
 | `build-pt1500-h01-toolchain.yml` | `branch`（默认 master）、`force_rebuild` |
-| `build-040g-md.yml` | `branch`（默认 master）、`extra_plugins`、`scope`、`prebuilt_host`、`ignore_cache`、`upload_release`、加密加速开关（机型固定 `nokia_xg-040g-md-ubi` / `an7581`，无需选 source/soc/profile） |
+| `build-040g-md.yml` | `branch`（默认 master）、`extra_plugins`、`scope`、`prebuilt_host`、`ignore_cache`、`release_backup`、`upload_release`、加密加速开关（机型固定 `nokia_xg-040g-md-ubi` / `an7581`，无需选 source/soc/profile） |
 | `cache-clean.yml` | `mode`（list / rollover / prefix / all）、`prefix` |
 
 路径：**Actions → 对应 workflow → Run workflow**。
