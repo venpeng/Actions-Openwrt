@@ -10,9 +10,8 @@
 
 | 项目 | 值 |
 |---|---|
-| 默认源码 | [`crysister/rtl9617c-immortalwrt`](https://github.com/crysister/rtl9617c-immortalwrt) `master` |
-| 备用源码 | `lyq1996/rtl9617c-openwrt` `refactor`（workflow `source` 下拉可切） |
-| 默认 profile | `youhua_pt1500_h01_2p5g`（`rtl9617c/generic`） |
+| 源码（固定） | [`crysister/rtl9617c-immortalwrt`](https://github.com/crysister/rtl9617c-immortalwrt) `master` |
+| 固定 profile | `youhua_pt1500_h01_2p5g`（`rtl9617c/generic`，PT1500-H01） |
 | 产物 | `*-squashfs-sysupgrade.itb`（FIT ABI + squashfs + UBI，`root=/dev/fit0`）；`reuse` 工具链缓存后约 1 小时 |
 
 H01 的默认 `DEVICE_PACKAGES`（`omcproxy`、`rtl9617c-pon-control`、`rtl9617c-pe-offload`）由上游
@@ -26,15 +25,12 @@ H01 的默认 `DEVICE_PACKAGES`（`omcproxy`、`rtl9617c-pon-control`、`rtl9617
 | `.github/workflows/build-pt1500-h01-toolchain.yml` | 单独编译并缓存工具链（约 20~40 分钟），固件构建命中后跳过 tools + toolchain 编译 |
 | `.github/workflows/update-checker-pt1500-h01.yml` | 每 6 小时检查 `crysister/rtl9617c-immortalwrt@master` 新提交并发提醒（不自动构建） |
 
-`build-pt1500-h01.yml` 主要输入：
+`build-pt1500-h01.yml` 主要输入（源码固定 `crysister/rtl9617c-immortalwrt`，机型固定 `youhua_pt1500_h01_2p5g`，不再提供 source / profile 下拉）：
 
 | 输入 | 默认 | 说明 |
 |---|---|---|
-| `source` | `crysister/rtl9617c-immortalwrt` | 编译源码仓库；可选 `lyq1996/rtl9617c-openwrt` / `fork` |
-| `branch` | `auto` | `auto` 按 source 匹配：crysister→`master`，lyq1996→`refactor`；可手填分支/tag/SHA |
+| `branch` | `master` | 源码分支；`auto` 等同 `master`；可手填分支/tag/SHA |
 | `soc` | `rtl9617c` | 固定 |
-| `profile` | `youhua_pt1500_h01_2p5g` | 支持上游全部机型 profile，默认 H01 |
-| `profile_custom` | 空 | 填写后覆盖 `profile` |
 | `config_file` | `auto` | 自动读取 `configs/rtl9617c.config`（并叠加 `configs/release.config`） |
 | `upload_release` | `true` | 发布到 Release |
 | `reuse_toolchain` | `true` | 命中工具链缓存则跳过 tools + toolchain 编译 |

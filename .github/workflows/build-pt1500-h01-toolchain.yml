@@ -20,19 +20,10 @@ name: Toolchain Builder (PT1500-H01 / RTL9617C)
 on:
   workflow_dispatch:
     inputs:
-      source:
-        description: '编译源码仓库'
-        required: true
-        default: 'crysister/rtl9617c-immortalwrt'
-        type: choice
-        options:
-          - crysister/rtl9617c-immortalwrt
-          - lyq1996/rtl9617c-openwrt
-          - fork
       branch:
-        description: '源码分支（auto=按 source 自动匹配：lyq1996→refactor，crysister→master；也可手填覆盖）'
+        description: '源码分支（默认 master；auto 等同 master；也可手填其它分支/tag/SHA）'
         required: false
-        default: 'auto'
+        default: 'master'
       soc:
         description: 'SoC 平台'
         required: true
@@ -55,9 +46,9 @@ permissions:
   contents: read
 
 env:
-  # 默认走 crysister/rtl9617c-immortalwrt；lyq1996 为原生树；fork 指你自己的镜像
-  REPO_URL: ${{ github.event.inputs.source == 'fork' && 'https://github.com/jsntit/rtl9617c-openwrt' || (github.event.inputs.source == 'lyq1996/rtl9617c-openwrt' && 'https://github.com/lyq1996/rtl9617c-openwrt' || 'https://github.com/crysister/rtl9617c-immortalwrt') }}
-  REPO_BRANCH: ${{ (github.event.inputs.branch && github.event.inputs.branch != 'auto') && github.event.inputs.branch || (github.event.inputs.source == 'lyq1996/rtl9617c-openwrt' && 'refactor' || 'master') }}
+  # 固定使用 immortalwrt 源码树
+  REPO_URL: https://github.com/crysister/rtl9617c-immortalwrt
+  REPO_BRANCH: ${{ (github.event.inputs.branch && github.event.inputs.branch != 'auto') && github.event.inputs.branch || 'master' }}
   SOC: ${{ github.event.inputs.soc || 'rtl9617c' }}
   FORCE_REBUILD: ${{ github.event.inputs.force_rebuild || 'false' }}
   TZ: Asia/Shanghai

@@ -13,19 +13,10 @@ on:
   repository_dispatch:
   workflow_dispatch:
     inputs:
-      source:
-        description: '编译源码仓库'
-        required: true
-        default: 'crysister/rtl9617c-immortalwrt'
-        type: choice
-        options:
-          - crysister/rtl9617c-immortalwrt
-          - lyq1996/rtl9617c-openwrt
-          - fork
       branch:
-        description: '源码分支（auto=按 source 自动匹配：crysister→master，lyq1996→refactor；也可手填覆盖）'
+        description: '源码分支（默认 master；auto 等同 master；也可手填其它分支/tag/SHA）'
         required: false
-        default: 'auto'
+        default: 'master'
       soc:
         description: 'SoC 平台'
         required: true
@@ -33,28 +24,6 @@ on:
         type: choice
         options:
           - rtl9617c
-      profile:
-        description: '机型（常用机型直接选；all=全部机型）'
-        required: true
-        default: 'youhua_pt1500_h01_2p5g'
-        type: choice
-        options:
-          # ---- rtl9617c（crysister / lyq1996 两源码都支持）----
-          - youhua_pt1500_h01_2p5g
-          - youhua_pt1500_h10_2p5g
-          - youhua_pt1570_h10_cu_2p5g
-          - tianyi_tyfza1_2p5g
-          - tianyi_tyfca1_2p5g
-          - youhua_pt1570_r10_4ge
-          - tianyi_tyfza1_4ge
-          - tianyi_tyfza1_2p5g_asic
-          - tianyi_tyfza1_4ge_asic
-          # ---- 全部 ----
-          - all
-      profile_custom:
-        description: '机型（自定义，填了则覆盖上面的选择；一般留空）'
-        required: false
-        default: ''
       config_file:
         description: '使用的配置文件（一般留 auto）'
         required: false
@@ -77,32 +46,17 @@ on:
           - 'false'
 
 # =========================================================
-# 机型表（与上面 profile 下拉的 options 一一对应，改机型时两处一起改）
-#
-#   rtl9617c/generic —— lyq1996 / crysister 两源码都支持（9 个）:
-#     youhua_pt1500_h10_2p5g   （友华 PT1500-H10 2.5G，含原生 FXS 电话口）
-#     youhua_pt1500_h01_2p5g   （友华 PT1500-H01 2.5G，无电话口）
-#     youhua_pt1570_h10_cu_2p5g（友华 PT1570-H10-CU 2.5G，Wi-Fi 6 + WFO）
-#     tianyi_tyfza1_2p5g       （天邑 TYFZA1 2.5G FPGA，Wi-Fi 6 + WFO + FXS）
-#     tianyi_tyfca1_2p5g       （天邑 TYFCA1 2.5G GPON ONT / RTL9607DM，新机型）
-#     youhua_pt1570_r10_4ge    （友华 PT1570-R10 4GE，Wi-Fi 6 + WFO）
-#     tianyi_tyfza1_4ge        （天邑 TYFZA1 4GE FPGA 版）
-#     tianyi_tyfza1_2p5g_asic  （天邑 TYFZA1 2.5G ASIC / UMM1001M 版）
-#     tianyi_tyfza1_4ge_asic   （天邑 TYFZA1 4GE ASIC / UMM1001M 版）
-#
-#   说明：2026-12 上游两边机型表已对齐。旧版只有 crysister/immortalwrt 提供的
-#   4GE / ASIC 三个机型，lyq1996/refactor 已在 12-06 补齐，故不再区分源码限制。
-#
-# ⚠ 上游新增机型时，这里、profile.options 和下面的 ALLOWED 都要补，
-#   否则下拉里选不到 / 校验会被拒。
+# 固定配置：
+#   源码：crysister/rtl9617c-immortalwrt（默认分支 master）
+#   机型：youhua_pt1500_h01_2p5g（rtl9617c/generic，PT1500-H01）
 # =========================================================
 
 env:
   BUILD_ROOT: /workdir
-  # 默认走 crysister/rtl9617c-immortalwrt（ImmortalWrt 树）；lyq1996 为原生树；fork 指自己的镜像
-  SOURCE: ${{ github.event.inputs.source || 'crysister/rtl9617c-immortalwrt' }}
-  REPO_URL: ${{ github.event.inputs.source == 'fork' && 'https://github.com/jsntit/rtl9617c-openwrt' || (github.event.inputs.source == 'lyq1996/rtl9617c-openwrt' && 'https://github.com/lyq1996/rtl9617c-openwrt' || 'https://github.com/crysister/rtl9617c-immortalwrt') }}
-  REPO_BRANCH: ${{ (github.event.inputs.branch && github.event.inputs.branch != 'auto') && github.event.inputs.branch || (github.event.inputs.source == 'lyq1996/rtl9617c-openwrt' && 'refactor' || 'master') }}
+  # 固定使用 crysister/rtl9617c-immortalwrt（ImmortalWrt 源码树）
+  SOURCE: crysister/rtl9617c-immortalwrt
+  REPO_URL: https://github.com/crysister/rtl9617c-immortalwrt
+  REPO_BRANCH: ${{ (github.event.inputs.branch && github.event.inputs.branch != 'auto') && github.event.inputs.branch || 'master' }}
 
   FEEDS_CONF: ''
   CONFIG_FILE: devices/pt1500-h01/.config
@@ -110,8 +64,8 @@ env:
   DIY_P2_SH: devices/pt1500-h01/diy-part2.sh
 
   SOC: ${{ github.event.inputs.soc || 'rtl9617c' }}
-  # 机型：下拉选择优先，profile_custom 填了则覆盖（用于 all 之外的临时机型）
-  PROFILE: ${{ github.event.inputs.profile_custom || github.event.inputs.profile || 'youhua_pt1500_h01_2p5g' }}
+  # 固定单机型 PT1500-H01
+  PROFILE: youhua_pt1500_h01_2p5g
   CONFIG_NAME: ${{ github.event.inputs.config_file || 'auto' }}
 
   UPLOAD_BIN_DIR: false
@@ -151,29 +105,15 @@ jobs:
         echo "Config    : ${CONFIG_NAME}"
         echo "Runner    : $(lsb_release -ds 2>/dev/null || echo unknown)"
         echo "=========================================="
-        # 机型必须属于所选 SoC，否则后面 defconfig 会静默剔除 TARGET_DEVICE
-        case "${SOC}" in
-          rtl9617c) ALLOWED="youhua_pt1500_h10_2p5g youhua_pt1500_h01_2p5g youhua_pt1570_h10_cu_2p5g tianyi_tyfza1_2p5g tianyi_tyfca1_2p5g youhua_pt1570_r10_4ge tianyi_tyfza1_4ge tianyi_tyfza1_2p5g_asic tianyi_tyfza1_4ge_asic all" ;;
-          *) echo "::error::未知 SoC: ${SOC}（只支持 rtl9617c）"; exit 1 ;;
-        esac
-        ok=0
-        for d in $ALLOWED; do [ "$d" = "${PROFILE}" ] && ok=1 && break; done
-        if [ "$ok" != "1" ]; then
-          echo "::error::profile '${PROFILE}' 不属于 ${SOC}，可选：$ALLOWED"
+        # 仅支持 rtl9617c + 固定机型 PT1500-H01
+        if [ "${SOC}" != "rtl9617c" ]; then
+          echo "::error::未知 SoC: ${SOC}（只支持 rtl9617c）"
           exit 1
         fi
-        # 旧版只有 crysister/immortalwrt 定义了 4GE / ASIC 三个 TYFZA1 变体，
-        # 曾在此拦截 lyq1996/openwrt 上的误选。2026-12-06 起 lyq1996/refactor
-        # 已补齐这三个机型（与 crysister 机型表对齐），该限制已取消。
-        # 保留空列表占位：若将来某机型再次只被单个源码支持，填回即可复用这段检查。
-        # fork 由用户自己保证设备表，始终不做限制。
-        IMMORTAL_ONLY=""
-        for d in $IMMORTAL_ONLY; do
-          if [ "$d" = "${PROFILE}" ] && [ "${SOURCE}" != "crysister/rtl9617c-immortalwrt" ] && [ "${SOURCE}" != "fork" ]; then
-            echo "::error::机型 ${PROFILE} 当前源码 ${SOURCE} 无此设备定义。请切换 source 或改用其他机型"
-            exit 1
-          fi
-        done
+        if [ "${PROFILE}" != "youhua_pt1500_h01_2p5g" ]; then
+          echo "::error::本 workflow 固定机型 youhua_pt1500_h01_2p5g，当前: ${PROFILE}"
+          exit 1
+        fi
 
     - name: 编译环境准备
       # 与 Toolchain Builder 共用同一个 composite action，避免 apt 依赖列表两处各写一份

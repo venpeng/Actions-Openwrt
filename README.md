@@ -21,8 +21,7 @@
 > 由 U-Boot 写 `fit` 卷；`zx279133` 平台（F7005MV3）是 UBI/squashfs 布局的 `.bin`，
 > 完整文件名为 `immortalwrt-zte-zx279133-zte_f7005mv3-squashfs-sysupgrade.bin`。
 
-**PT1500-H10 与 PT1500-H01 是同一块板**，硬件只差 H10 多一路电话口（FXS），其余完全相同，
-所以包集合与配置基本一致；`build-pt1500-h01.yml` 默认 profile 为 `youhua_pt1500_h01_2p5g`，需要时可在 `profile` 里切换。
+`build-pt1500-h01.yml` 固定源码 `crysister/rtl9617c-immortalwrt`、固定机型 `youhua_pt1500_h01_2p5g`（PT1500-H01），不再提供 `source` / `profile` 下拉。
 
 Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），源码为 `pbs05/ponwrt`，
 固定机型 `nokia_xg-040g-md-ubi`（目录 `devices/xg-040g-md/`），详见 `devices/xg-040g-md/README.md`。
@@ -95,8 +94,8 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 | `build-x60.yml` | `source`（padavanonly / yuzhii0718）、`branch`、`device`（X60 / X60-Pro）、`extra_plugins`、`scope`、`cache`、`upload_release` |
 | `build-acrh17.yml` | `extra_plugins`、`upload_release` |
 | `build-f7005mv3.yml` | `extra_plugins`、`cache`、`ccache`、`upload_release` |
-| `build-pt1500-h01.yml` | `source`（默认 `crysister/rtl9617c-immortalwrt`）、`branch`（默认 auto）、`profile`（默认 `youhua_pt1500_h01_2p5g`）、`upload_release`、`reuse_toolchain` |
-| `build-pt1500-h01-toolchain.yml` | `source`、`branch`、`force_rebuild` |
+| `build-pt1500-h01.yml` | `branch`（默认 master）、`config_file`、`upload_release`、`reuse_toolchain`（源码固定 `crysister/rtl9617c-immortalwrt`，机型固定 `youhua_pt1500_h01_2p5g`） |
+| `build-pt1500-h01-toolchain.yml` | `branch`（默认 master）、`force_rebuild` |
 | `build-040g-md.yml` | `branch`（默认 master）、`extra_plugins`、`scope`、`prebuilt_host`、`ignore_cache`、`upload_release`、加密加速开关（机型固定 `nokia_xg-040g-md-ubi` / `an7581`，无需选 source/soc/profile） |
 | `cache-clean.yml` | `mode`（list / rollover / prefix / all）、`prefix` |
 
