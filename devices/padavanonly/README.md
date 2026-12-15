@@ -112,7 +112,7 @@ mt7986-<源码>-<分支>-dl-<年周号>            dl/ 源码包下载缓存
 `config/extra-packages.config` 一行一个 `CONFIG_PACKAGE_<包>=y`，开关为 `true` 时逐条写入，
 为 `false` 时逐条写成 `# ... is not set`。加减插件只改这个文件，不用碰 workflow。
 
-默认清单对应 `MT7986额外插件选择.txt`：autoreboot / ddns(+cloudflare) / homeproxy(+sing-box) /
+默认清单对应 `附加插件选择.txt`：autoreboot / ddns(+cloudflare) / homeproxy(+sing-box) /
 ttyd / upnp / wechatpush / wol，以及它们的直接依赖。
 
 > `autocore-arm`、`automount` 不在开关范围内 —— 它们是固件基础功能（概览页 CPU 温度、U 盘自动挂载），

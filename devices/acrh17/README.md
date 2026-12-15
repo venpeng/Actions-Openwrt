@@ -82,7 +82,7 @@ scripts/ci/gen-config.sh                生成 .config
 scripts/ci/verify-config.sh             defconfig 后校验
 diysh/acrh17/diy-part1.sh               feeds 更新前（当前为空壳）
 diysh/acrh17/diy-part2.sh               feeds 更新后：网关 + WiFi SSID
-自编译插件配置.txt                       插件菜单路径备忘（人工参考，CI 不读）
+附加插件选择.txt                       插件菜单路径备忘（人工参考，CI 不读）
 ```
 
 基础配置里 `CONFIG_TARGET_PREINIT_IP` 也是 `192.168.1.1`（镜像预初始化阶段的临时地址），
@@ -90,7 +90,7 @@ diysh/acrh17/diy-part2.sh               feeds 更新后：网关 + WiFi SSID
 
 ## 关于 ttyd
 
-`自编译插件配置.txt` 里的 `luci-app-ttyd` 已进 `config/extra-packages.config`（连带 `ttyd` 本体）。
+`附加插件选择.txt` 里的 `luci-app-ttyd` 已进 `config/extra-packages.config`（连带 `ttyd` 本体）。
 如果你手上那份 menuconfig 导出的 `.config` 里它还是 `# CONFIG_PACKAGE_luci-app-ttyd is not set`，
 直接覆盖基础配置也没关系 —— 清单优先级更高，`extra_plugins=true` 时会被写成 `=y`。
 

@@ -47,14 +47,14 @@ zstd 后不到 10 KB。
 
 ```
 config/base/zte.config            基础配置（7539 行，已剥离机型/profile/插件符号）
-config/extra-packages.config      额外插件清单（21 项，按 自编译插件配置.txt）
+config/extra-packages.config      额外插件清单（21 项，按 附加插件选择.txt）
 scripts/ci/gen-config.sh          基础配置 + 机型 + 插件 -> openwrt/.config
 scripts/ci/verify-config.sh       defconfig 后校验：目标/机型/内核/语言/插件/代理
 scripts/ci/cache.sh               缓存助手：key/prepare/freeze/rollover/pack/unpack/status
 .github/workflows/build-f7005mv3.yml（仓库根）          主流程
 .github/workflows/cache-keepalive.yml（仓库根）     缓存保活（每 3 天）
 .github/workflows/cache-clean.yml（仓库根）         缓存清理（每周轮换 + 手动模式）
-自编译插件配置.txt                 插件菜单路径备忘（人工参考，CI 不读）
+附加插件选择.txt                 插件菜单路径备忘（人工参考，CI 不读）
 ```
 
 `gen-config.sh` 干四件事：
