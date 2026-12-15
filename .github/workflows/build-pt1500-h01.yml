@@ -714,8 +714,23 @@ jobs:
       run: |
         cd openwrt/bin/targets/*/*
         rm -rf packages
+
+        # 附带展开后的 .config：defconfig 之后、真正驱动本次编译的那份。
+        # 放进固件目录 → Artifact 和 Release 一起带走，查「某个包为什么没进固件」
+        # 直接看这份即可，不用翻日志。
+        CFG_NAME="config-rtl9617c-${PROFILE}-$(date +%Y%m%d).config"
+        if [ -f "$BUILD_ROOT/openwrt/.config" ]; then
+          cp -f "$BUILD_ROOT/openwrt/.config" "$CFG_NAME"
+          echo "✅ 已附带展开后的配置: $CFG_NAME（$(wc -l < "$CFG_NAME") 行）"
+        else
+          # 编译都成功了还找不到 .config，多半有人动过工作区；只警告，别让构建白跑
+          echo "::warning::找不到 $BUILD_ROOT/openwrt/.config，本次不附带配置文件"
+        fi
+
         echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
         echo "status=success" >> "$GITHUB_OUTPUT"
+        echo "----- 产物 -----"
+        ls -lh
 
     - name: Upload firmware directory
       uses: actions/upload-artifact@main
