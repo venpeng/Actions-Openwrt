@@ -15,7 +15,7 @@
 #   - 上游改了 toolchain/ 目录里的任何文件
 #   - cache 被驱逐了（7 天未访问 / 超出容量），固件构建提示未命中
 #
-name: Toolchain Builder (PT1500-H01 / RTL9617C)
+name: Toolchain Builder (PT1500-H01)
 
 on:
   workflow_dispatch:
