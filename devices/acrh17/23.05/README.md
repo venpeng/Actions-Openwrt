@@ -4,8 +4,8 @@
 
 源码：**官方**`immortalwrt/immortalwrt`，分支 `openwrt-23.05`，内核 5.15。
 
-> 本目录从独立分支 `acrh17-23.05` 迁入 master；同仓库的 `devices/acrh17/` + `build-acrh17-2410.yml`
-> 是 24.10 版本，两边目录、配置、workflow 各自独立，互不影响。
+> 本目录从独立分支 `acrh17-23.05` 迁入 master；同机型 24.10 版本在 `devices/acrh17/24.10/` + `build-acrh17-2410.yml`，
+> 两套配置、workflow 各自独立，互不影响。
 
 ## 为什么要带一个内核补丁
 
@@ -20,7 +20,7 @@ Hunk #1 FAILED at 1814.
 stable 给 `sdhci_msm_set_clock` 加了一行 `struct mmc_ios ios`，`msm_set_clock_rate_for_bus_mode`
 也从 2 参数变成 3 参数，hunk 行号对不上。
 
-处理办法：`devices/acrh17-2305/patches/ipq40xx-5.15/` 下放了一份按 5.15.198 刷新的同名补丁，
+处理办法：`devices/acrh17/23.05/patches/ipq40xx-5.15/` 下放了一份按 5.15.198 刷新的同名补丁，
 `scripts/diy-part1.sh` 在 feeds 更新前把它覆盖进源码树。补丁随仓库走，构建时不联网取。
 
 上游哪天自己修好了，脚本会发现源码树里没有这个文件（或内容已经一致），跳过替换并打日志，不会报错。
@@ -58,10 +58,10 @@ LAN 网关保持上游默认的 `192.168.1.1`，不再提供网段下拉。
 `.config` 不是一份死文件，每次构建现拼：
 
 ```
-devices/acrh17-2305/config/immortalwrt-23.05.config   基础配置（不含机型符号、不含额外插件）
-devices/acrh17-2305/config/extra-packages.config           额外插件清单
-devices/acrh17-2305/scripts/gen-config.sh               基础配置 + 机型 + 插件 → openwrt/.config
-devices/acrh17-2305/scripts/verify-config.sh            defconfig 之后校验，30 秒内暴露静默丢包
+devices/acrh17/23.05/config/immortalwrt-23.05.config   基础配置（不含机型符号、不含额外插件）
+devices/acrh17/23.05/config/extra-packages.config      额外插件清单
+devices/acrh17/23.05/scripts/gen-config.sh           基础配置 + 机型 + 插件 → openwrt/.config
+devices/acrh17/23.05/scripts/verify-config.sh        defconfig 之后校验，30 秒内暴露静默丢包
 ```
 
 `gen-config.sh` 干四件事：
@@ -91,7 +91,7 @@ CONFIG_PACKAGE_ttyd=y          # 依赖也写上，关闭开关时才会一起 n
 不用等 CI 跑几十分钟，本地造个假源码树就能验脚本逻辑（在仓库根目录执行）：
 
 ```bash
-D=devices/acrh17-2305
+D=devices/acrh17/23.05
 mkdir -p /tmp/ow/target/linux/ipq40xx/image
 echo 'define Device/asus_rt-ac42u' > /tmp/ow/target/linux/ipq40xx/image/generic.mk
 
@@ -115,16 +115,17 @@ Artifact：`OpenWrt_firmware_<机型>_<日期时间>`，同时发 Release（tag 
 
 ```
 .github/workflows/build-acrh17-2305.yml  唯一流水线
-devices/acrh17-2305/
+devices/acrh17/23.05/
 ├── config/immortalwrt-23.05.config 基础配置
-├── config/extra-packages.config         额外插件清单
-├── patches/ipq40xx-5.15/                要覆盖进源码树的内核补丁（401-sdhci-msm）
-├── patches/feeds/packages/              sing-box 1.12.25 + Go 1.23.12 覆盖文件
-├── scripts/gen-config.sh             生成 .config
-├── scripts/verify-config.sh          defconfig 后校验
+├── config/extra-packages.config    额外插件清单
+├── patches/ipq40xx-5.15/           要覆盖进源码树的内核补丁（401-sdhci-msm）
+├── patches/feeds/packages/         sing-box 1.12.25 + Go 1.23.12 覆盖文件
+├── scripts/gen-config.sh           生成 .config
+├── scripts/verify-config.sh        defconfig 后校验
 ├── scripts/diy-part1.sh            feeds 更新前：替换 401 内核补丁
-├── scripts/diy-part2.sh            feeds 更新后：覆盖 sing-box/Go + 网关 + WiFi SSID
-└── 自编译插件配置.txt                     插件菜单路径备忘（人工参考，CI 不读）
+├── scripts/diy-part2.sh            feeds 更新后：覆盖 sing-box/Go + WiFi SSID
+├── scripts/toolchain-fingerprint.sh 工具链缓存指纹
+└── 附加插件选择.txt                 插件菜单路径备忘（人工参考，CI 不读）
 ```
 
 基础配置里 `CONFIG_TARGET_PREINIT_IP` 仍是 `192.168.1.1`，那是镜像预初始化阶段的临时地址，

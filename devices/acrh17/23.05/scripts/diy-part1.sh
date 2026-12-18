@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================
-# devices/acrh17-2305/scripts/diy-part1.sh —— feeds 更新「之前」的钩子
+# devices/acrh17/23.05/scripts/diy-part1.sh —— feeds 更新「之前」的钩子
 #
 # 运行位置：源码 clone 完成 → 本脚本 → ./scripts/feeds update -a
 # 当前工作目录：/workdir/openwrt
@@ -16,7 +16,7 @@
 #   msm_set_clock_rate_for_bus_mode 也从 2 参数变成 3 参数，hunk 行号自然对不上。
 #
 # 处理：用 openwrt 官方 23.05 已刷新的同名补丁覆盖（改动内容一致，只是 hunk
-#   行号和这几行 backport 对上了）。补丁放在 devices/acrh17-2305/patches/ 下，
+#   行号和这几行 backport 对上了）。补丁放在 devices/acrh17/23.05/patches/ 下，
 #   构建时不需要联网去取，也不依赖 openwrt 那边补丁文件一直保持这个状态。
 # =============================================================
 

@@ -7,14 +7,14 @@
 | 锐捷 X60 | `ruijie_rg-x60-new-expand` | 你现用的扩容分区布局 |
 | 锐捷 X60 Pro | `ruijie_rg-x60-pro-107m` | 107M 分区布局 |
 
-源码用两份（同一套 mt7986 6.6 内核，驱动/固件版本不同），**各占一个 git 分支**：
+源码用两份（同一套 mt7986 6.6 内核，驱动/固件版本不同），都放在 `devices/x60/` 下，**按源码分变体子目录**：
 
-| git 分支 | 源码仓库 | 特点 |
+| 源码（目录） | 源码仓库 | 特点 |
 | --- | --- | --- |
-| `padavanonly` | `padavanonly/immortalwrt-mt798x-6.6` | 上游原版，MTK 厂商 WiFi 驱动 |
-| `yuzhii0718` | `Yuzhii0718/immortalwrt-mt798x-6.6-padavanonly` | 二开版本，多一个 `rg-x60-new-ubi` 机型，厂商 WiFi 固件更新 |
+| `padavanonly`（`devices/x60/padavanonly/`） | `padavanonly/immortalwrt-mt798x-6.6` | 上游原版，MTK 厂商 WiFi 驱动 |
+| `yuzhii0718`（`devices/x60/yuzhii0718/`） | `Yuzhii0718/immortalwrt-mt798x-6.6-padavanonly` | 二开版本，多一个 `rg-x60-new-ubi` 机型，厂商 WiFi 固件更新 |
 
-两个分支的文件**完全一致**，只有运行时读到的 `github.ref_name` 不同 —— 所以不存在两份配置漂移的问题。
+两个变体目录结构完全一致，只有 `config/base.config` 各自一份；由 `build-x60.yml` 的 `source` 下拉切换，实际读 `devices/x60/<源码>/` 下的配置与脚本。
 
 ## 怎么用
 
@@ -59,16 +59,18 @@ git push origin padavanonly:yuzhii0718    # 一条命令同步另一个分支
 .github/workflows/（仓库根）
   build-x60.yml           统一主流程（source=padavanonly / yuzhii0718 切换，机型 / 插件 / 缓存）
   cache-clean.yml         手动清缓存（默认 dry_run，先看再删）
-config/
-  base.config                 基础 .config（不含机型符号、不含额外插件；padavanonly / yuzhii0718 各一份）
-  devices.txt                  本源码支持的机型清单
-  extra-packages.config        额外插件清单（改这里就能加/减插件）
-scripts/
-  gen-config.sh           基础配置 + 机型 + 插件 → .config
-  verify-config.sh        defconfig 后校验（机型丢失直接中止）
-  cache.sh                缓存 key / 恢复后处理 / 冻结戳 / 轮换 / 报告
-  diy-part1.sh            feeds 更新前的钩子（换源、加 feed）
-  diy-part2.sh            defconfig 前的钩子（改 IP/主机名、追加配置）
+devices/x60/
+├── padavanonly/           padavanonly 源码
+│   ├── config/base.config          基础 .config（不含机型符号、不含额外插件）
+│   ├── config/devices.txt          本源码支持的机型清单
+│   ├── config/extra-packages.config 额外插件清单（改这里就能加/减插件）
+│   ├── scripts/gen-config.sh       基础配置 + 机型 + 插件 → .config
+│   ├── scripts/verify-config.sh    defconfig 后校验（机型丢失直接中止）
+│   ├── scripts/cache.sh            缓存 key / 恢复后处理 / 冻结戳 / 轮换 / 报告
+│   ├── scripts/diy-part1.sh        feeds 更新前的钩子（换源、加 feed）
+│   ├── scripts/diy-part2.sh        defconfig 前的钩子（改 IP/主机名、追加配置）
+│   └── README.md / 附加插件选择.txt
+└── yuzhii0718/            yuzhii0718 源码：同上结构，base.config 独立一份
 ```
 
 ## 设计要点
@@ -123,10 +125,10 @@ ttyd / upnp / wechatpush / wol，以及它们的直接依赖。
 
 **加机型**（别的分区布局）→ 加进 workflow 的 `device` options，再补一条配置
 
-**改固件默认值**（IP、主机名、SSID、打补丁）→ 改 `scripts/diy-part2.sh`
+**改固件默认值**（IP、主机名、SSID、打补丁）→ 改 `devices/x60/<源码>/scripts/diy-part2.sh`
 （必须在 defconfig 之前写 `.config`，否则会被重新展开剔除）
 
-**换 feeds 源 / 加第三方 feed** → 改 `scripts/diy-part1.sh`
+**换 feeds 源 / 加第三方 feed** → 改 `devices/x60/<源码>/scripts/diy-part1.sh`
 
 **改基础配置**（内核选项、包选择）→ 建议本地 `make menuconfig` 后，
 把 `CONFIG_TARGET_*DEVICE*`、`CONFIG_DEFAULT_*`、额外插件那几行删掉，再覆盖 `config/base.config`

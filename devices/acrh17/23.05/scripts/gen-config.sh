@@ -2,7 +2,7 @@
 # =============================================================
 # scripts/gen-config.sh —— 生成本次编译用的 .config（ACRH17 23.05）
 #
-#   基础配置（devices/acrh17-2305/config/immortalwrt-23.05.config，源码可随 REPO_URL/REPO_BRANCH 切换）
+#   基础配置（devices/acrh17/23.05/config/immortalwrt-23.05.config，源码可随 REPO_URL/REPO_BRANCH 切换）
 #     + 机型符号（asus_rt-ac42u）
 #     + 额外插件开关（config/extra-packages.config）
 #

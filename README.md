@@ -35,7 +35,9 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 > —— `devices/pt1500-h01/` 的 workflow、diy 脚本、配置与缓存策略整体照搬该仓库，
 > 默认源码指向 `crysister/rtl9617c-immortalwrt@master`，附加插件按本机型清单精简。
 
-`yuzhii0718` 与 `padavanonly` 是**同一批机型的两份源码**（配置和脚本各存一份，互不影响），由 `build-x60.yml` 的 `source` 下拉切换。
+`yuzhii0718` 与 `padavanonly` 是**同一批机型的两份源码**（同一机型目录 `devices/x60/` 下的两个变体子目录，各自一套配置与脚本），由 `build-x60.yml` 的 `source` 下拉切换。
+
+同理，`acrh17` 同一机型按源码版本分为 `devices/acrh17/24.10/` 与 `devices/acrh17/23.05/` 两个变体子目录，分别对应 `build-acrh17-2410.yml` 与 `build-acrh17-2305.yml`。
 
 ---
 
@@ -55,21 +57,18 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 │   ├── cache-clean.yml           缓存清理（手动模式 + 每周轮换）
 │   └── cache-keepalive.yml       缓存保活（每 3 天，防 7 天回收）
 │
-└── devices/                          每个机型统一结构：config/ + patches/ + scripts/ (+ 可选 files/) + README.md + 附加插件选择.txt
-    ├── yuzhii0718/                   锐捷 X60 系列（yuzhii0718 源码）
-    │   ├── config/{base.config,devices.txt,extra-packages.config}
-    │   └── scripts/{cache,diy-part1,diy-part2,gen-config,verify-config}.sh
-    ├── padavanonly/                  锐捷 X60 系列（padavanonly 源码，配置独立一份）
-    │   ├── config/{base.config,devices.txt,extra-packages.config}
-    │   └── scripts/{cache,diy-part1,diy-part2,gen-config,verify-config}.sh
-    ├── acrh17/                       ASUS ACRH17 24.10
-    │   ├── config/{base,extra-packages}.config
-    │   └── scripts/{diy-part1,diy-part2,gen-config,verify-config,toolchain-fingerprint}.sh
-    ├── acrh17-2305/                  ASUS ACRH17 23.05（401 补丁 + sing-box 1.12.25）
-    │   ├── config/{immortalwrt-23.05,extra-packages}.config
-    │   ├── patches/ipq40xx-5.15/     401 内核补丁（官方 23.05 直接编会挂）
-    │   ├── patches/feeds/packages/   sing-box 1.12.25 + Go 1.23.12 覆盖文件
-    │   └── scripts/{diy-part1,diy-part2,gen-config,verify-config,toolchain-fingerprint}.sh
+└── devices/                          每个机型一个目录；同机型多源码/多版本时在机型下再分变体子目录
+    │                                    变体目录内统一结构：config/ + patches/ + scripts/ (+ 可选 files/) + README.md + 附加插件选择.txt
+    ├── x60/                            锐捷 X60 / X60 Pro（同一机型，两种源码）
+    │   ├── padavanonly/               padavanonly 源码：config/{base.config,devices.txt,extra-packages.config} + scripts/{cache,diy-part1,diy-part2,gen-config,verify-config}.sh
+    │   └── yuzhii0718/                yuzhii0718 源码：同上结构，base.config 独立一份
+    ├── acrh17/                        ASUS ACRH17（同一机型，两个源码版本）
+    │   ├── 24.10/                     ImmortalWrt 24.10：config/{base,extra-packages}.config + scripts/{diy-part1,diy-part2,gen-config,verify-config,toolchain-fingerprint}.sh
+    │   └── 23.05/                     ImmortalWrt 23.05（401 补丁 + sing-box 1.12.25）
+    │       ├── config/{immortalwrt-23.05,extra-packages}.config
+    │       ├── patches/ipq40xx-5.15/  401 内核补丁（官方 23.05 直接编会挂）
+    │       ├── patches/feeds/packages/ sing-box 1.12.25 + Go 1.23.12 覆盖文件
+    │       └── scripts/{diy-part1,diy-part2,gen-config,verify-config,toolchain-fingerprint}.sh
     ├── f7005mv3/                     ZTE F7005MV3
     │   ├── config/{zte,reference,extra-packages}.config
     │   └── scripts/{cache,gen-config,verify-config}.sh
@@ -83,7 +82,7 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
         └── files/                    rootfs 注入文件
 ```
 
-每个 `devices/<机型>/README.md` 描述该机型自己的源码、分区、插件和验证方式。
+每个变体目录（如 `devices/acrh17/23.05/README.md`、`devices/x60/padavanonly/README.md`）都有自己的 README，描述该配置对应的源码、分区、插件和验证方式。
 
 ---
 
@@ -120,8 +119,8 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 
 ## 加一个新机型
 
-1. 建目录 `devices/<机型名>/`，放入 `config/`、`scripts/`（可从最接近的机型复制）
-2. 复制最接近的 `build-*.yml`，把里面所有路径改成 `devices/<机型名>/...`，改 `name:`、`concurrency.group`、缓存前缀
+1. 建目录 `devices/<机型名>/`；若同一机型有多份源码或多个版本，在其下再建变体子目录（如 `devices/acrh17/24.10/`、`devices/x60/padavanonly/`），放入 `config/`、`scripts/`（可从最接近的变体复制）
+2. 复制最接近的 `build-*.yml`，把里面所有路径改成 `devices/<机型名>/<变体>/...`，改 `name:`、`concurrency.group`、缓存前缀
 3. 目录统一为 `config/`（配置）、`patches/`（补丁，按需）、`scripts/`（脚本）、`files/`（rootfs 注入，按需）、`README.md`、`附加插件选择.txt`；脚本通过 `$CI_DIR/../config/` 找配置（见 `scripts/gen-config.sh`），保持这个相对关系即可
 4. 在根 README 的机型表里加一行
 

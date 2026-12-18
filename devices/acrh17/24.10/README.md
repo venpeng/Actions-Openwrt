@@ -8,7 +8,7 @@
 
 ## 怎么用
 
-`Actions` → `Build ASUS ACRH17` → `Run workflow`，两个输入：
+`Actions` → `Build ImmortalWrt ACRH17 24.10` → `Run workflow`，两个输入：
 
 | 输入 | 取值 | 说明 |
 | --- | --- | --- |
@@ -20,10 +20,10 @@
 `.config` 不再是一份死文件，每次构建现拼：
 
 ```
-config/base.config   基础配置：除机型符号、除额外插件之外的完整配置
-config/extra-packages.config           额外插件清单（21 个符号）
-scripts/gen-config.sh               基础配置 + 机型 + 插件 → openwrt/.config
-scripts/verify-config.sh            defconfig 之后校验，30 秒内暴露静默丢包
+devices/acrh17/24.10/config/base.config           基础配置：除机型符号、除额外插件之外的完整配置
+devices/acrh17/24.10/config/extra-packages.config  额外插件清单（21 个符号）
+devices/acrh17/24.10/scripts/gen-config.sh       基础配置 + 机型 + 插件 → openwrt/.config
+devices/acrh17/24.10/scripts/verify-config.sh    defconfig 之后校验，30 秒内暴露静默丢包
 ```
 
 `gen-config.sh` 干四件事：
@@ -56,9 +56,10 @@ CONFIG_PACKAGE_ttyd=y          # 依赖也写上，关闭开关时才会一起 n
 mkdir -p /tmp/ow/target/linux/ipq40xx/image
 echo 'define Device/asus_rt-ac42u' > /tmp/ow/target/linux/ipq40xx/image/generic.mk
 
-bash scripts/gen-config.sh /tmp/ow config/base.config true
+D=devices/acrh17/24.10
+bash $D/scripts/gen-config.sh /tmp/ow $D/config/base.config true
 grep -c '^CONFIG_PACKAGE_.*=y' /tmp/ow/.config      # 292（含 ttyd）
-bash scripts/verify-config.sh /tmp/ow true
+bash $D/scripts/verify-config.sh /tmp/ow true
 ```
 
 ## 产物
@@ -76,13 +77,15 @@ Artifact：`OpenWrt_firmware_<机型>_<日期时间>`，同时发 Release（tag 
 
 ```
 .github/workflows/build-acrh17-2410.yml（仓库根）   唯一流水线
-config/base.config    基础配置
-config/extra-packages.config            额外插件清单
-scripts/gen-config.sh                生成 .config
-scripts/verify-config.sh             defconfig 后校验
-scripts/diy-part1.sh               feeds 更新前（当前为空壳）
-scripts/diy-part2.sh               feeds 更新后：网关 + WiFi SSID
-附加插件选择.txt                       插件菜单路径备忘（人工参考，CI 不读）
+devices/acrh17/24.10/
+├── config/base.config           基础配置
+├── config/extra-packages.config 额外插件清单
+├── scripts/gen-config.sh        生成 .config
+├── scripts/verify-config.sh     defconfig 后校验
+├── scripts/diy-part1.sh         feeds 更新前（当前为空壳）
+├── scripts/diy-part2.sh         feeds 更新后：改 WiFi SSID
+├── scripts/toolchain-fingerprint.sh  工具链缓存指纹
+└── 附加插件选择.txt              插件菜单路径备忘（人工参考，CI 不读）
 ```
 
 基础配置里 `CONFIG_TARGET_PREINIT_IP` 也是 `192.168.1.1`（镜像预初始化阶段的临时地址），

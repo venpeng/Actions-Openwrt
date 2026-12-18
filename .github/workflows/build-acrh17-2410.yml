@@ -3,21 +3,21 @@
 #
 # 只编 ACRH17（asus_rt-ac42u，ipq40xx/generic）一台机器，源码
 # immortalwrt/immortalwrt @ openwrt-24.10；23.05 版本在同仓库
-# build-acrh17-2305.yml（devices/acrh17-2305/），两者互不影响。
+# build-acrh17-2305.yml（devices/acrh17/23.05/），两者互不影响。
 # LAN 网段保持上游默认的 192.168.1.1，不提供额外网段选项。
 #
 # 下拉：
-#   extra_plugins   true = devices/acrh17/config/extra-packages.config 里的插件全部编进去
+#   extra_plugins   true = devices/acrh17/24.10/config/extra-packages.config 里的插件全部编进去
 #                   false = 那些插件全部置为 not set
 #   upload_release  是否发 Release
 #
 # 配置结构（.config 不再是一份死文件，而是每次现拼）：
-#   devices/acrh17/config/base.config           基础配置（不含机型符号、不含额外插件）
-#   devices/acrh17/config/extra-packages.config 额外插件清单
-#   devices/acrh17/scripts/gen-config.sh     基础配置 + 机型 + 插件 → openwrt/.config
-#   devices/acrh17/scripts/verify-config.sh  defconfig 后校验机型/插件是否真的生效
-#   devices/acrh17/scripts/diy-part1.sh    feeds 更新前
-#   devices/acrh17/scripts/diy-part2.sh    feeds 更新后，改 WiFi SSID
+#   devices/acrh17/24.10/config/base.config           基础配置（不含机型符号、不含额外插件）
+#   devices/acrh17/24.10/config/extra-packages.config 额外插件清单
+#   devices/acrh17/24.10/scripts/gen-config.sh     基础配置 + 机型 + 插件 → openwrt/.config
+#   devices/acrh17/24.10/scripts/verify-config.sh  defconfig 后校验机型/插件是否真的生效
+#   devices/acrh17/24.10/scripts/diy-part1.sh    feeds 更新前
+#   devices/acrh17/24.10/scripts/diy-part2.sh    feeds 更新后，改 WiFi SSID
 #
 # 基础配置里 CONFIG_TARGET_PREINIT_IP 也是 192.168.1.1，与默认网关一致。
 # =============================================================
@@ -29,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       extra_plugins:
-        description: '编译额外插件（清单：devices/acrh17/config/extra-packages.config）'
+        description: '编译额外插件（清单：devices/acrh17/24.10/config/extra-packages.config）'
         required: true
         default: 'true'
         type: choice
@@ -49,9 +49,9 @@ env:
   REPO_URL: https://github.com/immortalwrt/immortalwrt
   REPO_BRANCH: openwrt-24.10
   FEEDS_CONF: feeds.conf.default
-  CONFIG_BASE: devices/acrh17/config/base.config
-  DIY_P1_SH: devices/acrh17/scripts/diy-part1.sh
-  DIY_P2_SH: devices/acrh17/scripts/diy-part2.sh
+  CONFIG_BASE: devices/acrh17/24.10/config/base.config
+  DIY_P1_SH: devices/acrh17/24.10/scripts/diy-part1.sh
+  DIY_P2_SH: devices/acrh17/24.10/scripts/diy-part2.sh
   UPLOAD_BIN_DIR: false
   UPLOAD_FIRMWARE: true
   EXTRA_PLUGINS: ${{ inputs.extra_plugins || 'true' }}
@@ -108,7 +108,7 @@ jobs:
       - name: Generate .config
         run: |
           cd openwrt
-          bash "$GITHUB_WORKSPACE/devices/acrh17/scripts/gen-config.sh" \
+          bash "$GITHUB_WORKSPACE/devices/acrh17/24.10/scripts/gen-config.sh" \
             "$PWD" \
             "$GITHUB_WORKSPACE/$CONFIG_BASE" \
             "$EXTRA_PLUGINS"
@@ -126,7 +126,7 @@ jobs:
           cd openwrt
           # 不能 `make defconfig | tail`：退出码取的是 tail 的，失败会被吞掉
           make defconfig
-          bash "$GITHUB_WORKSPACE/devices/acrh17/scripts/verify-config.sh" "$PWD" "$EXTRA_PLUGINS"
+          bash "$GITHUB_WORKSPACE/devices/acrh17/24.10/scripts/verify-config.sh" "$PWD" "$EXTRA_PLUGINS"
 
       # ---------------------------------------------------------------
       # 缓存：dl（源码包）+ host 工具 / 工具链
@@ -143,7 +143,7 @@ jobs:
             | LC_ALL=C sort | md5sum | cut -c1-16)
           echo "dl_hash=$DL_HASH" >> "$GITHUB_OUTPUT"
           # 工具链指纹：GCC/binutils/libc + toolchain/ 目录内容（与 pt1500 同一算法）
-          bash "$GITHUB_WORKSPACE/devices/acrh17/scripts/toolchain-fingerprint.sh" /workdir/openwrt > /tmp/tc.txt
+          bash "$GITHUB_WORKSPACE/devices/acrh17/24.10/scripts/toolchain-fingerprint.sh" /workdir/openwrt > /tmp/tc.txt
           cat /tmp/tc.txt
           TC_FP=$(sed -n 's/^指纹=//p' /tmp/tc.txt)
           [ -n "$TC_FP" ] || { echo "::error::工具链指纹为空"; exit 1; }
