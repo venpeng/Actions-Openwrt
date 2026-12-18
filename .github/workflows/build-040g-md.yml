@@ -7,7 +7,7 @@
 #   devices/xg-040g-md/files/      rootfs 覆盖文件
 #   devices/xg-040g-md/diy-part1.sh / diy-part2.sh
 #
-# 本 workflow 与 build-acrh17 / build-f7005mv3 / build-pt1500-h01 / build-x60
+# 本 workflow 与 build-acrh17-2410 / build-acrh17-2305 / build-f7005mv3 / build-pt1500-h01 / build-x60
 # 完全独立：各自只读自己 devices/<机型>/ 下的文件，缓存 key 也按机型隔离。
 # =============================================================
 

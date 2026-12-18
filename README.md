@@ -12,7 +12,8 @@
 |---|---|---|---|
 | **锐捷 X60 / X60 Pro**（padavanonly） | `padavanonly/mt7986` | `sysupgrade.bin` | `build-x60.yml` |
 | **锐捷 X60 / X60 Pro**（yuzhii0718） | `yuzhii0718/mt7986` | `sysupgrade.bin` | `build-x60.yml` |
-| **ASUS ACRH17** | ImmortalWrt `24.10` | `sysupgrade.bin` | `build-acrh17.yml` |
+| **ASUS ACRH17**（24.10） | ImmortalWrt `24.10` | `sysupgrade.bin` | `build-acrh17-2410.yml` |
+| **ASUS ACRH17**（23.05） | ImmortalWrt `23.05` | `sysupgrade.bin` | `build-acrh17-2305.yml` |
 | **ZTE F7005MV3** | ZWRT（中兴 ZX279133） | `squashfs-sysupgrade.bin` | `build-f7005mv3.yml` |
 | **友华 PT1500-H01** | rtl9617c-immortalwrt（Realtek RTL9617C） | `squashfs-sysupgrade.itb` | `build-pt1500-h01.yml` |
 | **Nokia XG-040G-MD**（XG-PON ONU） | PonWrt（Airoha AN7581） | `squashfs-sysupgrade.itb` | `build-040g-md.yml` |
@@ -44,7 +45,8 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 .
 ├── .github/workflows/
 │   ├── build-x60.yml          锐捷 X60 / X60 Pro（两套源码）
-│   ├── build-acrh17.yml    ASUS ACRH17
+│   ├── build-acrh17-2410.yml   ASUS ACRH17（24.10）
+│   ├── build-acrh17-2305.yml   ASUS ACRH17（23.05：401 内核补丁 + sing-box 1.12.25）
 │   ├── build-f7005mv3.yml        ZTE F7005MV3
 │   ├── build-pt1500-h01.yml      友华 PT1500-H01（2.5G PON）
 │   ├── build-pt1500-h01-toolchain.yml  PT1500-H01 工具链缓存构建
@@ -61,10 +63,18 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
     │   └── scripts/ci/*.sh              生成 / 校验 / 缓存脚本
     ├── padavanonly/                     同上，配置独立一份
     ├── acrh17/
-    │   ├── config/base.config
+    │   ├── config/base.config           24.10 基础配置
     │   ├── config/extra-packages.config
     │   ├── diysh/acrh17/diy-part1.sh    feeds 更新前
-    │   ├── diysh/acrh17/diy-part2.sh    feeds 更新后（按 LAN_IP 改网关/SSID）
+    │   ├── diysh/acrh17/diy-part2.sh    feeds 更新后（改 WiFi SSID）
+    │   └── scripts/ci/*.sh
+    ├── acrh17-2305/                      ASUS ACRH17 23.05（从 acrh17-23.05 分支迁入）
+    │   ├── config/base/immortalwrt-23.05.config
+    │   ├── config/extra-packages.config
+    │   ├── patches/ipq40xx-5.15/         401 内核补丁（官方 23.05 直接编会挂）
+    │   ├── patches/feeds/packages/       sing-box 1.12.25 + Go 1.23.12 覆盖文件
+    │   ├── diysh/acrh17/diy-part1.sh     feeds 更新前：覆盖 401 补丁
+    │   ├── diysh/acrh17/diy-part2.sh     feeds 更新后：覆盖 sing-box/Go + WiFi SSID
     │   └── scripts/ci/*.sh
     ├── f7005mv3/
     │   ├── config/base/{zte,reference}.config
@@ -92,7 +102,8 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 | Workflow | 输入 |
 |---|---|
 | `build-x60.yml` | `source`（padavanonly / yuzhii0718）、`branch`、`device`（X60 / X60-Pro）、`extra_plugins`、`scope`、`cache`、`upload_release` |
-| `build-acrh17.yml` | `extra_plugins`、`upload_release` |
+| `build-acrh17-2410.yml` | `extra_plugins`、`upload_release` |
+| `build-acrh17-2305.yml` | `extra_plugins`、`upload_release` |
 | `build-f7005mv3.yml` | `source_branch`（默认 next）、`extra_plugins`、`cache`、`ccache`、`upload_release` |
 | `build-pt1500-h01.yml` | `branch`（默认 master）、`upload_release`、`reuse_toolchain`（源码固定 `crysister/rtl9617c-immortalwrt`，机型固定 `youhua_pt1500_h01_2p5g`，配置固定 `configs/rtl9617c.config`） |
 | `build-pt1500-h01-toolchain.yml` | `branch`（默认 master）、`force_rebuild` |

@@ -3,7 +3,7 @@
 > **本目录 = Nokia XG-040G-MD 的定制层**（2026-12-12 从 [Actions-Ponwrt](https://github.com/venpeng/Actions-Ponwrt)
 > 的 master 迁移而来，上游源码为 `pbs05/ponwrt`），对应 workflow 是仓库根的 `.github/workflows/build-040g-md.yml`。
 > 文中所有 `configs/`、`scripts/`、`files/` 路径都相对本目录（workflow 里已加
-> `devices/xg-040g-md/` 前缀）；与 `build-acrh17` / `build-f7005mv3` / `build-pt1500-h01` /
+> `devices/xg-040g-md/` 前缀）；与 `build-acrh17-2410` / `build-f7005mv3` / `build-pt1500-h01` /
 > `build-x60` 互不影响。
 
 基于 P3TERX `Actions-OpenWrt` 模板重构，源码指向 [pbs05/ponwrt](https://github.com/pbs05/ponwrt)（默认分支 `master`）。

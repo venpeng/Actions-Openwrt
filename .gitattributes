@@ -8,8 +8,17 @@
 *.txt     text eol=lf
 *.py                                   text eol=lf
 devices/pt1500-h01/files/www/iptv.m3u8      text eol=lf
+# 内核/feeds 补丁：带 \r 会让 patch 报 "corrupt patch at line N"
+*.patch   text eol=lf
+# 覆盖进 feeds 的 Makefile / mk / 脚本（acrh17-2305 的 sing-box、golang）
+*.mk      text eol=lf
+*.in      text eol=lf
 *.jq      text eol=lf
 
 # LuCI 前端覆盖层：CRLF 会让浏览器侧 JS 解析出多余的 \r，
 # 状态页可能整块不渲染，统一锁 LF。
 *.js text eol=lf
+# 无扩展名的 feeds 覆盖文件（golang 的 Makefile / go-gcc-helper）也锁 LF
+devices/acrh17-2305/patches/feeds/packages/net/sing-box/Makefile text eol=lf
+devices/acrh17-2305/patches/feeds/packages/lang/golang/golang/Makefile text eol=lf
+devices/acrh17-2305/patches/feeds/packages/lang/golang/golang/files/go-gcc-helper text eol=lf

@@ -75,7 +75,7 @@ Artifact：`OpenWrt_firmware_<机型>_<日期时间>`，同时发 Release（tag 
 ## 目录
 
 ```
-.github/workflows/build-acrh17.yml（仓库根）   唯一流水线
+.github/workflows/build-acrh17-2410.yml（仓库根）   唯一流水线
 config/base.config    基础配置
 config/extra-packages.config            额外插件清单
 scripts/ci/gen-config.sh                生成 .config
