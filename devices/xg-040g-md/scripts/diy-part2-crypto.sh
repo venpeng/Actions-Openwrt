@@ -9,7 +9,7 @@
 # ==============================================================================
 
 # 追加顶层 .config 的包开关：先删同名旧行（含 "# X is not set"）再追加。
-# 仓库 configs/*.config 里本来就带了 chacha20 / lib-chacha20 等 3 个包，
+# 仓库 config/*.config 里本来就带了 chacha20 / lib-chacha20 等 3 个包，
 # 直接 cat >> 会留下重复行（defconfig 虽以最后一行为准，但 diffconfig 输出
 # 和人工排查都会被干扰）。
 append_pkg() {

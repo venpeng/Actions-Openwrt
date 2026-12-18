@@ -21,7 +21,7 @@ stable 给 `sdhci_msm_set_clock` 加了一行 `struct mmc_ios ios`，`msm_set_cl
 也从 2 参数变成 3 参数，hunk 行号对不上。
 
 处理办法：`devices/acrh17-2305/patches/ipq40xx-5.15/` 下放了一份按 5.15.198 刷新的同名补丁，
-`diysh/acrh17/diy-part1.sh` 在 feeds 更新前把它覆盖进源码树。补丁随仓库走，构建时不联网取。
+`scripts/diy-part1.sh` 在 feeds 更新前把它覆盖进源码树。补丁随仓库走，构建时不联网取。
 
 上游哪天自己修好了，脚本会发现源码树里没有这个文件（或内容已经一致），跳过替换并打日志，不会报错。
 
@@ -32,7 +32,7 @@ stable 给 `sdhci_msm_set_clock` 加了一行 `struct mmc_ios ios`，`msm_set_cl
 - `net/sing-box` 停在 **1.11.15**
 - `lang/golang` 停在 **1.21.13**，而 sing-box 1.12.25 的 `go.mod` 要求 `go >= 1.23.1`
 
-所以在 `patches/feeds/packages/` 下随仓库带了两份覆盖文件，`diysh/acrh17/diy-part2.sh`
+所以在 `patches/feeds/packages/` 下随仓库带了两份覆盖文件，`scripts/diy-part2.sh`
 在 feeds 安装之后、`make defconfig` 之前覆盖到 `feeds/packages/`：
 
 | 覆盖目标 | 来源 | 版本 |
@@ -58,10 +58,10 @@ LAN 网关保持上游默认的 `192.168.1.1`，不再提供网段下拉。
 `.config` 不是一份死文件，每次构建现拼：
 
 ```
-devices/acrh17-2305/config/base/immortalwrt-23.05.config   基础配置（不含机型符号、不含额外插件）
+devices/acrh17-2305/config/immortalwrt-23.05.config   基础配置（不含机型符号、不含额外插件）
 devices/acrh17-2305/config/extra-packages.config           额外插件清单
-devices/acrh17-2305/scripts/ci/gen-config.sh               基础配置 + 机型 + 插件 → openwrt/.config
-devices/acrh17-2305/scripts/ci/verify-config.sh            defconfig 之后校验，30 秒内暴露静默丢包
+devices/acrh17-2305/scripts/gen-config.sh               基础配置 + 机型 + 插件 → openwrt/.config
+devices/acrh17-2305/scripts/verify-config.sh            defconfig 之后校验，30 秒内暴露静默丢包
 ```
 
 `gen-config.sh` 干四件事：
@@ -84,7 +84,7 @@ CONFIG_PACKAGE_ttyd=y          # 依赖也写上，关闭开关时才会一起 n
 
 不用碰基础配置，也不用改 workflow。
 
-**改其它选项**（内核、包、文件系统…）：本地 `make menuconfig` 导出完整 `.config`，直接覆盖 `config/base/immortalwrt-23.05.config` 即可。脚本带兜底清理，即使里面混进了机型符号、`CONFIG_DEFAULT_*`、插件符号，也会被正确剔除/覆盖 —— 不用手工删。
+**改其它选项**（内核、包、文件系统…）：本地 `make menuconfig` 导出完整 `.config`，直接覆盖 `config/immortalwrt-23.05.config` 即可。脚本带兜底清理，即使里面混进了机型符号、`CONFIG_DEFAULT_*`、插件符号，也会被正确剔除/覆盖 —— 不用手工删。
 
 ## 本地先验证再推送
 
@@ -95,9 +95,9 @@ D=devices/acrh17-2305
 mkdir -p /tmp/ow/target/linux/ipq40xx/image
 echo 'define Device/asus_rt-ac42u' > /tmp/ow/target/linux/ipq40xx/image/generic.mk
 
-bash $D/scripts/ci/gen-config.sh /tmp/ow $D/config/base/immortalwrt-23.05.config true
+bash $D/scripts/gen-config.sh /tmp/ow $D/config/immortalwrt-23.05.config true
 grep -c '^CONFIG_PACKAGE_.*=y' /tmp/ow/.config      # 292
-bash $D/scripts/ci/verify-config.sh /tmp/ow true
+bash $D/scripts/verify-config.sh /tmp/ow true
 ```
 
 ## 产物
@@ -116,14 +116,14 @@ Artifact：`OpenWrt_firmware_<机型>_<日期时间>`，同时发 Release（tag 
 ```
 .github/workflows/build-acrh17-2305.yml  唯一流水线
 devices/acrh17-2305/
-├── config/base/immortalwrt-23.05.config 基础配置
+├── config/immortalwrt-23.05.config 基础配置
 ├── config/extra-packages.config         额外插件清单
 ├── patches/ipq40xx-5.15/                要覆盖进源码树的内核补丁（401-sdhci-msm）
 ├── patches/feeds/packages/              sing-box 1.12.25 + Go 1.23.12 覆盖文件
-├── scripts/ci/gen-config.sh             生成 .config
-├── scripts/ci/verify-config.sh          defconfig 后校验
-├── diysh/acrh17/diy-part1.sh            feeds 更新前：替换 401 内核补丁
-├── diysh/acrh17/diy-part2.sh            feeds 更新后：覆盖 sing-box/Go + 网关 + WiFi SSID
+├── scripts/gen-config.sh             生成 .config
+├── scripts/verify-config.sh          defconfig 后校验
+├── scripts/diy-part1.sh            feeds 更新前：替换 401 内核补丁
+├── scripts/diy-part2.sh            feeds 更新后：覆盖 sing-box/Go + 网关 + WiFi SSID
 └── 自编译插件配置.txt                     插件菜单路径备忘（人工参考，CI 不读）
 ```
 

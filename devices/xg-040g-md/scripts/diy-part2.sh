@@ -56,7 +56,8 @@ fi
 # 只把 popen("top -n1") 改指到 files/sbin/cpuusage，前端与 ACL 不动。
 # 纯显示层，找不到目标只 warning，不让它把几小时的构建搞挂。
 # ---------------------------------------------------------
-PATCH_CPUUSAGE="$(dirname "$0")/scripts/patch-luci-cpuusage.sh"
+SCRIPTS_DIR="$(cd "$(dirname "$0")" && pwd)"
+PATCH_CPUUSAGE="$SCRIPTS_DIR/patch-luci-cpuusage.sh"
 if [ -f "$PATCH_CPUUSAGE" ]; then
   PONWRT_DIR=. bash "$PATCH_CPUUSAGE" || true
 else
@@ -68,6 +69,6 @@ fi
 # 用 -f 不用 -x：git checkout / Windows 打包会丢可执行位。
 # || true：本文件是 set -euo pipefail，子脚本返回非 0 会让整轮构建中断，
 # 而加密只是可选增强。
-[ -f scripts/diy-part2-crypto.sh ] && . ./scripts/diy-part2-crypto.sh || true
+[ -f "$SCRIPTS_DIR/diy-part2-crypto.sh" ] && . "$SCRIPTS_DIR/diy-part2-crypto.sh" || true
 
 echo "🎉 diy-part2.sh 执行完毕"

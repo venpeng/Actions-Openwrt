@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================
-# scripts/ci/diy-part2.sh —— .config 生成后、make defconfig 之前的钩子
+# scripts/diy-part2.sh —— .config 生成后、make defconfig 之前的钩子
 #
 # 运行位置：gen-config.sh 写好 .config → 本脚本 → make defconfig
 # 当前工作目录：/workdir/openwrt

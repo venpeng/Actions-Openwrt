@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================
-# devices/acrh17-2305/diysh/acrh17/diy-part1.sh —— feeds 更新「之前」的钩子
+# devices/acrh17-2305/scripts/diy-part1.sh —— feeds 更新「之前」的钩子
 #
 # 运行位置：源码 clone 完成 → 本脚本 → ./scripts/feeds update -a
 # 当前工作目录：/workdir/openwrt
@@ -22,7 +22,7 @@
 
 set -euo pipefail
 
-DEVICE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+DEVICE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 K401="401-mmc-sdhci-msm-comment-unused-sdhci_msm_set_clock.patch"
 SRC401="$DEVICE_DIR/patches/ipq40xx-5.15/$K401"
 DST401="target/linux/ipq40xx/patches-5.15/$K401"

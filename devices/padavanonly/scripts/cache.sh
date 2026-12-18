@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================
-# scripts/ci/cache.sh —— 构建缓存助手
+# scripts/cache.sh —— 构建缓存助手
 #
 # 缓存什么：
 #   staging_dir/host*     host 工具 + hostpkg（go / python / cmake 这类）

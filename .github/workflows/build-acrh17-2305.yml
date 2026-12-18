@@ -26,14 +26,14 @@
 # LAN 网段保持上游默认的 192.168.1.1，不提供额外网段选项。
 #
 # 配置结构（.config 不是一份死文件，而是每次现拼）：
-#   devices/acrh17-2305/config/base/immortalwrt-23.05.config   基础配置（不含机型符号、不含额外插件）
+#   devices/acrh17-2305/config/immortalwrt-23.05.config   基础配置（不含机型符号、不含额外插件）
 #   devices/acrh17-2305/config/extra-packages.config           额外插件清单
 #   devices/acrh17-2305/patches/ipq40xx-5.15/                  需要覆盖进源码树的内核补丁
 #   devices/acrh17-2305/patches/feeds/                         sing-box 1.12.25 + Go 1.23.12 覆盖文件
-#   devices/acrh17-2305/scripts/ci/gen-config.sh               基础配置 + 机型 + 插件 → openwrt/.config
-#   devices/acrh17-2305/scripts/ci/verify-config.sh            defconfig 后校验机型/插件是否真的生效
-#   devices/acrh17-2305/diysh/acrh17/diy-part1.sh              feeds 更新前：替换 401 内核补丁
-#   devices/acrh17-2305/diysh/acrh17/diy-part2.sh              feeds 更新后：覆盖 sing-box/Go + 改 WiFi ssid
+#   devices/acrh17-2305/scripts/gen-config.sh               基础配置 + 机型 + 插件 → openwrt/.config
+#   devices/acrh17-2305/scripts/verify-config.sh            defconfig 后校验机型/插件是否真的生效
+#   devices/acrh17-2305/scripts/diy-part1.sh              feeds 更新前：替换 401 内核补丁
+#   devices/acrh17-2305/scripts/diy-part2.sh              feeds 更新后：覆盖 sing-box/Go + 改 WiFi ssid
 # =============================================================
 
 name: Build ImmortalWrt ACRH17 23.05
@@ -63,9 +63,9 @@ env:
   REPO_URL: https://github.com/immortalwrt/immortalwrt
   REPO_BRANCH: openwrt-23.05
   FEEDS_CONF: feeds.conf.default
-  CONFIG_BASE: devices/acrh17-2305/config/base/immortalwrt-23.05.config
-  DIY_P1_SH: devices/acrh17-2305/diysh/acrh17/diy-part1.sh
-  DIY_P2_SH: devices/acrh17-2305/diysh/acrh17/diy-part2.sh
+  CONFIG_BASE: devices/acrh17-2305/config/immortalwrt-23.05.config
+  DIY_P1_SH: devices/acrh17-2305/scripts/diy-part1.sh
+  DIY_P2_SH: devices/acrh17-2305/scripts/diy-part2.sh
   UPLOAD_BIN_DIR: false
   UPLOAD_FIRMWARE: true
   EXTRA_PLUGINS: ${{ inputs.extra_plugins || 'true' }}
@@ -122,7 +122,7 @@ jobs:
       - name: Generate .config
         run: |
           cd openwrt
-          bash "$GITHUB_WORKSPACE/devices/acrh17-2305/scripts/ci/gen-config.sh" \
+          bash "$GITHUB_WORKSPACE/devices/acrh17-2305/scripts/gen-config.sh" \
             "$PWD" \
             "$GITHUB_WORKSPACE/$CONFIG_BASE" \
             "$EXTRA_PLUGINS"
@@ -141,7 +141,7 @@ jobs:
           cd openwrt
           # 不能 `make defconfig | tail`：退出码取的是 tail 的，失败会被吞掉
           make defconfig
-          bash "$GITHUB_WORKSPACE/devices/acrh17-2305/scripts/ci/verify-config.sh" "$PWD" "$EXTRA_PLUGINS"
+          bash "$GITHUB_WORKSPACE/devices/acrh17-2305/scripts/verify-config.sh" "$PWD" "$EXTRA_PLUGINS"
 
       # ---------------------------------------------------------------
       # 缓存：dl（源码包）+ host 工具 / 工具链
@@ -158,7 +158,7 @@ jobs:
             | LC_ALL=C sort | md5sum | cut -c1-16)
           echo "dl_hash=$DL_HASH" >> "$GITHUB_OUTPUT"
           # 工具链指纹：GCC/binutils/libc + toolchain/ 目录内容（与 pt1500 同一算法）
-          bash "$GITHUB_WORKSPACE/.github/scripts/toolchain-fingerprint.sh" /workdir/openwrt > /tmp/tc.txt
+          bash "$GITHUB_WORKSPACE/devices/acrh17-2305/scripts/toolchain-fingerprint.sh" /workdir/openwrt > /tmp/tc.txt
           cat /tmp/tc.txt
           TC_FP=$(sed -n 's/^指纹=//p' /tmp/tc.txt)
           [ -n "$TC_FP" ] || { echo "::error::工具链指纹为空"; exit 1; }

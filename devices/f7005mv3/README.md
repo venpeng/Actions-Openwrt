@@ -47,11 +47,11 @@ zstd 后不到 10 KB。
 ## 配置怎么组织
 
 ```
-config/base/zte.config            基础配置（7539 行，已剥离机型/profile/插件符号）
+config/zte.config            基础配置（7539 行，已剥离机型/profile/插件符号）
 config/extra-packages.config      额外插件清单（20 项，按 附加插件选择.txt）
-scripts/ci/gen-config.sh          基础配置 + 机型 + 插件 -> openwrt/.config
-scripts/ci/verify-config.sh       defconfig 后校验：目标/机型/内核/语言/插件/代理
-scripts/ci/cache.sh               缓存助手：key/prepare/freeze/rollover/pack/unpack/status
+scripts/gen-config.sh          基础配置 + 机型 + 插件 -> openwrt/.config
+scripts/verify-config.sh       defconfig 后校验：目标/机型/内核/语言/插件/代理
+scripts/cache.sh               缓存助手：key/prepare/freeze/rollover/pack/unpack/status
 .github/workflows/build-f7005mv3.yml（仓库根）          主流程
 .github/workflows/cache-keepalive.yml（仓库根）     缓存保活（每 3 天）
 .github/workflows/cache-clean.yml（仓库根）         缓存清理（每周轮换 + 手动模式）
@@ -71,7 +71,7 @@ scripts/ci/cache.sh               缓存助手：key/prepare/freeze/rollover/pac
 
 ## 换机型 / 换源码
 
-- **换 ZTE 机型**：`config/base/zte.config` 重新 menuconfig 导出覆盖；workflow 里改
+- **换 ZTE 机型**：`config/zte.config` 重新 menuconfig 导出覆盖；workflow 里改
   `DEVICE`（如 `zte_g7615`），前缀里 SoC 不变，缓存继续复用。
 - **换分支**：Run workflow 里改 `source_branch`（默认 `next`，仓库默认分支；`master` 是稳定线）。
   缓存 key 带分支名，切分支会换一套缓存 —— 第一次是冷编译。

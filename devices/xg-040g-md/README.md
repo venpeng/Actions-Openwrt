@@ -2,7 +2,7 @@
 
 > **本目录 = Nokia XG-040G-MD 的定制层**（2026-12-12 从 [Actions-Ponwrt](https://github.com/venpeng/Actions-Ponwrt)
 > 的 master 迁移而来，上游源码为 `pbs05/ponwrt`），对应 workflow 是仓库根的 `.github/workflows/build-040g-md.yml`。
-> 文中所有 `configs/`、`scripts/`、`files/` 路径都相对本目录（workflow 里已加
+> 文中所有 `config/`、`scripts/`、`files/` 路径都相对本目录（workflow 里已加
 > `devices/xg-040g-md/` 前缀）；与 `build-acrh17-2410` / `build-f7005mv3` / `build-pt1500-h01` /
 > `build-x60` 互不影响。
 
@@ -19,7 +19,7 @@
 
 1. **Warm Build Cache** → `soc=an7581`、`prebuilt_host=预编译`，把工具链缓存建起来
 2. **Build PonWrt** → `scope=firmware` 出固件（机型固定 040g-md，无需选择）
-3. 仍然超时：把 `configs/*.config` 里不需要的 luci-app / 语言包删掉再提交
+3. 仍然超时：把 `config/*.config` 里不需要的 luci-app / 语言包删掉再提交
 
 > 不预热也能直接跑 `firmware`——缓存是滚动式的，第一次跑完会自动存下工具链。预热只是给怕超时的人用的。
 
@@ -36,7 +36,7 @@
 | `upload_release` | `true`（默认）/ `false` | `false` 只留 Artifact |
 | `release_backup` | `true`（默认）/ `false` | 是否把构建缓存另存到 Release 备份（防止 actions/cache 过期回收） |
 | `opt_arm64ce` / `opt_chacha` / `opt_eip93` | 默认 `1` / `1` / `0` | 加密加速，见文末 |
-| `extra_plugins` | `true`（默认）/ `false` | 额外插件。清单在 `configs/extra-packages.config`：开=逐条写入，关=逐条写成 `not set` |
+| `extra_plugins` | `true`（默认）/ `false` | 额外插件。清单在 `config/extra-packages.config`：开=逐条写入，关=逐条写成 `not set` |
 
 ### 四个工作流
 
@@ -53,8 +53,8 @@
 |---|---|---|
 | AN7581 | `nokia_xg-040g-md-ubi` | Nokia XG-040G-MD，XG-PON ONU；源码固定 `pbs05/ponwrt@master` |
 
-配置分两层：`configs/an7581.config` 是 SoC 通用配置（`CONFIG_TARGET_airoha*`），
-`configs/nokia_xg-040g-md-ubi.config` 在其之上补机型符号与包。`Resolve device profile`
+配置分两层：`config/an7581.config` 是 SoC 通用配置（`CONFIG_TARGET_airoha*`），
+`config/nokia_xg-040g-md-ubi.config` 在其之上补机型符号与包。`Resolve device profile`
 步骤固定选后者。
 
 原仓库里的其他机型（FiberHome / Gemtek / H3C / Unionman / ZNXT / 040g-tf / 040g-mf）
@@ -65,7 +65,7 @@
 
 默认只开 `ADD_AIROHA_NPU` / `ADD_LUCI_APP`（本机用得上），其余开关都是 `false`。
 `ADD_FTTR` 及 FTTR 子开关默认关闭 —— 040g-md 不支持 FTTR。
-开关须与 `configs/an7581.config` 里的 `=y` 一一对应：
+开关须与 `config/an7581.config` 里的 `=y` 一一对应：
 
 | 开关 | 包 | 备注 |
 |---|---|---|
@@ -161,10 +161,10 @@ golang 和 rust 每轮都在从源码自举。
 | `files/sbin/cpuusage` + `scripts/patch-luci-cpuusage.sh` | 概览页 CPU 行改为 `USR: 2% SYS: 1% · CPU0 3% CPU1 0%…`（两次 `/proc/stat` 采差值，USR=`user+nice`、SYS=`system+irq+softirq`）。补丁只换 `popen()` 里一个命令字符串，前端和 ACL 都不动；任一环节失败只 warning，构建不受影响 |
 | `files/sbin/tempinfo` | 概览页温度行：CPU / PON 两个温度。顶部 `SHOW_PON_OPTICS=1` 可附带收发光/电流/电压（默认 0，因为 `luci-app-pon-status` 卡片已经完整展示，重复） |
 | `diy-part2.sh` | 默认时区 `Asia/Shanghai`；固件版本信息保持源码默认，不追加作者与构建时间 |
-| `configs/extra-packages.config` | 额外插件清单：一行一个 `CONFIG_符号=值`，由 workflow 装配 `.config` 时逐条写入。加减插件只改这个文件，workflow 不用动。开关 `extra_plugins=false` 时不是「跳过」，而是逐条写成 `# ... is not set` |
+| `config/extra-packages.config` | 额外插件清单：一行一个 `CONFIG_符号=值`，由 workflow 装配 `.config` 时逐条写入。加减插件只改这个文件，workflow 不用动。开关 `extra_plugins=false` 时不是「跳过」，而是逐条写成 `# ... is not set` |
 | `files/etc/uci-defaults/` | 首启强制刷时区的兜底脚本 |
 
-### 额外插件（`configs/extra-packages.config`）
+### 额外插件（`config/extra-packages.config`）
 
 清单就是 kconfig / `diffconfig` 语法，一行一条，从 `make menuconfig` 里拷一行进来即可：
 
@@ -200,7 +200,7 @@ NPU 是 Airoha SoC 里的 RISC-V 核，host 侧驱动随内核编出，按固定
 | rv32（text+rodata） | `airoha/en7581_npu_rv32.bin`（AN7583 为 `an7583_*`） | 2 MiB |
 | data | `airoha/en7581_npu_data.bin` | 64 KiB |
 
-由 ponwrt 自带的 linux-firmware 提供，在 `configs/<机型>.config` 写 `CONFIG_PACKAGE_airoha-en7581-npu-firmware=y` 即装进 rootfs。工作流不介入固件生成——要换就改这一行。
+由 ponwrt 自带的 linux-firmware 提供，在 `config/<机型>.config` 写 `CONFIG_PACKAGE_airoha-en7581-npu-firmware=y` 即装进 rootfs。工作流不介入固件生成——要换就改这一行。
 
 ```sh
 dmesg | grep -i npu           # probe 时打 fw version

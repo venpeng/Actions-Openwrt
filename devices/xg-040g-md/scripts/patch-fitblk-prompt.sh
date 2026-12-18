@@ -5,7 +5,7 @@
 # 背景：
 #   package/utils/fitblk/Makefile 里 `HIDDEN:=1` 会让 metadata 生成的 Kconfig
 #   变成没有 prompt 的 `tristate`，而 Kconfig 只接受有 prompt 的符号从
-#   .config 赋值 —— 所以 configs/*.config 里的 `CONFIG_PACKAGE_fitblk=y`
+#   .config 赋值 —— 所以 config/*.config 里的 `CONFIG_PACKAGE_fitblk=y`
 #   在 make defconfig 时被直接丢弃（符号整个消失，连 "is not set" 都不留）。
 #
 #   而各 airoha 机型的 DEVICE_PACKAGES 都引用 fitblk（FIT 升级必需），

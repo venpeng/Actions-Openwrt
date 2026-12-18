@@ -3,7 +3,7 @@ name: Build ZTE F7005MV3
 # =============================================================
 # ZWRT / 中兴 F7005MV3（zte / zx279133，内核 7.3）
 #
-# 缓存脚本：devices/f7005mv3/scripts/ci/cache.sh：
+# 缓存脚本：devices/f7005mv3/scripts/cache.sh：
 #   1. key = <源站>-<分支>-<SoC>-<上游提交号>，restore-keys 用前缀回退，
 #      提交号变了也能命中上一代（缓存"永远命中"）
 #   2. 缓存 staging_dir/host* + tool* + .ccache；dl 单独一条（按周号复用）
@@ -71,7 +71,7 @@ env:
   BUILD_ROOT: /workdir
   CACHE_ROOT: /workdir/openwrt
   CACHE_RELEASE: cache-backup
-  CONFIG_BASE: devices/f7005mv3/config/base/zte.config
+  CONFIG_BASE: devices/f7005mv3/config/zte.config
   EXTRA_PLUGINS: ${{ inputs.extra_plugins || 'true' }}
   USE_CACHE: ${{ inputs.cache || 'enable' }}
   USE_CCACHE: ${{ inputs.ccache || 'false' }}
@@ -146,7 +146,7 @@ jobs:
       - name: Compute cache key
         id: cache-key
         run: |
-          S="$GITHUB_WORKSPACE/devices/f7005mv3/scripts/ci/cache.sh"
+          S="$GITHUB_WORKSPACE/devices/f7005mv3/scripts/cache.sh"
           [ -f "$S" ] || { echo "::error::缺 $S"; exit 1; }
           chmod +x "$S"
           bash "$S" key "$CACHE_ROOT"
@@ -196,7 +196,7 @@ jobs:
           fi
           echo "从 Release 恢复: $ASSET"
           gh release download "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" -p "$ASSET" -D .
-          if bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/ci/cache.sh" unpack "$CACHE_ROOT" "./$ASSET"; then
+          if bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/cache.sh" unpack "$CACHE_ROOT" "./$ASSET"; then
             echo "restored_key=${ASSET%.tzst}" >> "$GITHUB_OUTPUT"
           fi
           rm -f "$ASSET"
@@ -211,7 +211,7 @@ jobs:
         run: |
           echo "恢复来源: ${{ steps.cache-restore.outputs.cache-matched-key || format('Release:{0}', steps.release-restore.outputs.restored_key) }}"
           echo "actions/cache 精确命中: ${{ steps.cache-restore.outputs.cache-hit }}"
-          bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/ci/cache.sh" prepare "$CACHE_ROOT"
+          bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/cache.sh" prepare "$CACHE_ROOT"
 
       # dl 下载缓存（2~5 GB）：按分支 + 周号复用，构建失败也能留下
       - name: Restore dl cache
@@ -246,7 +246,7 @@ jobs:
       - name: Generate .config
         run: |
           cd "$CACHE_ROOT"
-          bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/ci/gen-config.sh" \
+          bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/gen-config.sh" \
             "$CACHE_ROOT" \
             "$GITHUB_WORKSPACE/${CONFIG_BASE}" \
             "$EXTRA_PLUGINS"
@@ -263,7 +263,7 @@ jobs:
             echo "ccache: off"
           fi
           make defconfig
-          bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/ci/verify-config.sh" "$CACHE_ROOT" "$EXTRA_PLUGINS"
+          bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/verify-config.sh" "$CACHE_ROOT" "$EXTRA_PLUGINS"
           echo "----------------------------------------"
           echo "配置摘要:"
           grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET)=' .config | sed 's/^/  /'
@@ -294,7 +294,7 @@ jobs:
 
       - name: Freeze host stamps
         if: env.USE_CACHE == 'enable' && steps.toolchain.outcome == 'success'
-        run: bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/ci/cache.sh" freeze "$CACHE_ROOT"
+        run: bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/cache.sh" freeze "$CACHE_ROOT"
 
       - name: Save toolchain cache (early)
         if: >-
@@ -332,11 +332,11 @@ jobs:
 
       - name: Freeze host stamps (final)
         if: env.USE_CACHE == 'enable' && steps.compile.outcome == 'success'
-        run: bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/ci/cache.sh" freeze "$CACHE_ROOT"
+        run: bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/cache.sh" freeze "$CACHE_ROOT"
 
       - name: Cache status
         if: always()
-        run: bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/ci/cache.sh" status "$CACHE_ROOT" || true
+        run: bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/cache.sh" status "$CACHE_ROOT" || true
 
       - name: Save build cache
         if: >-
@@ -366,7 +366,7 @@ jobs:
           PREFIX="${{ steps.cache-key.outputs.prefix }}"
           TARBALL="${KEY}.tzst"
 
-          if ! bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/ci/cache.sh" pack "$CACHE_ROOT" "$CACHE_ROOT/$TARBALL"; then
+          if ! bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/cache.sh" pack "$CACHE_ROOT" "$CACHE_ROOT/$TARBALL"; then
             echo "::warning::打包失败，跳过 Release 备份"
             exit 0
           fi
@@ -488,5 +488,5 @@ jobs:
           PREFIX: ${{ needs.build.outputs.cache_prefix }}
           KEY: ${{ needs.build.outputs.cache_key }}
         run: |
-          chmod +x devices/f7005mv3/scripts/ci/cache.sh
-          bash devices/f7005mv3/scripts/ci/cache.sh rollover
+          chmod +x devices/f7005mv3/scripts/cache.sh
+          bash devices/f7005mv3/scripts/cache.sh rollover

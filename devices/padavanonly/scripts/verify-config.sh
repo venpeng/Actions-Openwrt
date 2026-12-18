@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================
-# scripts/ci/verify-config.sh —— defconfig 之后的配置校验
+# scripts/verify-config.sh —— defconfig 之后的配置校验
 #
 # 目的：把「几小时后才在编译期炸」的问题提前到 30 秒内暴露。
 #   defconfig 会静默丢弃源码树里不存在的符号 —— 机型选错、feeds 没装全、
@@ -18,8 +18,8 @@ DEVICE="${2:-}"
 EXTRA="${3:-false}"
 
 CI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-EXTRA_FILE="${EXTRA_FILE:-$CI_DIR/../../config/extra-packages.config}"
-DEVICE_LIST="${DEVICE_LIST:-$CI_DIR/../../config/devices.txt}"
+EXTRA_FILE="${EXTRA_FILE:-$CI_DIR/../config/extra-packages.config}"
+DEVICE_LIST="${DEVICE_LIST:-$CI_DIR/../config/devices.txt}"
 
 cd "$OW" || { echo "::error::无法进入 $OW"; exit 1; }
 [ -f .config ] || { echo "::error::缺少 .config"; exit 1; }

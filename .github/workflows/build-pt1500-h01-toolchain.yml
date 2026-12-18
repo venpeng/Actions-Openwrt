@@ -7,7 +7,7 @@
 #
 # 为什么这两个 workflow 能互通：
 #   GitHub Actions 的 cache 是「仓库级」的 —— 不是按 workflow 隔离。
-#   只要两边用同一份指纹算法（devices/pt1500-h01/.github/scripts/toolchain-fingerprint.sh），
+#   只要两边用同一份指纹算法（devices/pt1500-h01/scripts/toolchain-fingerprint.sh），
 #   key 就一致，固件构建能直接 restore 这里存下的东西。
 #
 # 什么时候需要跑：
@@ -69,8 +69,8 @@ jobs:
         echo "当前分支: ${GITHUB_REF_NAME}"
         echo "Runner  : $(lsb_release -ds 2>/dev/null || echo unknown)"
         echo "=========================================="
-        if [ ! -e "devices/pt1500-h01/configs/${SOC}.config" ]; then
-          echo "::error::找不到 devices/pt1500-h01/configs/${SOC}.config —— 无法确定 GCC 版本"
+        if [ ! -e "devices/pt1500-h01/config/${SOC}.config" ]; then
+          echo "::error::找不到 devices/pt1500-h01/config/${SOC}.config —— 无法确定 GCC 版本"
           exit 1
         fi
 
@@ -86,7 +86,7 @@ jobs:
         fi
 
     - name: 编译环境准备
-      uses: ./devices/pt1500-h01/.github/actions/build-env
+      uses: ./devices/pt1500-h01/scripts/build-env
       with:
         tz: ${{ env.TZ }}
 
@@ -115,8 +115,8 @@ jobs:
     - name: 载入基准配置
       run: |
         cd /workdir/openwrt
-        cp "$GITHUB_WORKSPACE/devices/pt1500-h01/configs/${SOC}.config" .config
-        echo "✅ 已载入 devices/pt1500-h01/configs/${SOC}.config"
+        cp "$GITHUB_WORKSPACE/devices/pt1500-h01/config/${SOC}.config" .config
+        echo "✅ 已载入 devices/pt1500-h01/config/${SOC}.config"
         make defconfig
         echo "--- 工具链参数 ---"
         grep -E "^CONFIG_(GCC_VERSION|BINUTILS_VERSION|LIBC|TARGET_SUFFIX|ARCH|CPU_TYPE)=" .config
@@ -125,7 +125,7 @@ jobs:
       id: tc
       run: |
         # 与固件构建共用同一份脚本 —— 两边的 cache key 必须一致
-        bash "$GITHUB_WORKSPACE/devices/pt1500-h01/.github/scripts/toolchain-fingerprint.sh" /workdir/openwrt
+        bash "$GITHUB_WORKSPACE/devices/pt1500-h01/scripts/toolchain-fingerprint.sh" /workdir/openwrt
 
     - name: 检查是否已有缓存
       id: check

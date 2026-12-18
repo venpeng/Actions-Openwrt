@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================
-# scripts/ci/diy-part1.sh —— feeds 更新「之前」的自定义钩子
+# scripts/diy-part1.sh —— feeds 更新「之前」的自定义钩子
 #
 # 运行位置：源码 clone 完成 → 本脚本 → ./scripts/feeds update -a
 # 当前工作目录：/workdir/openwrt

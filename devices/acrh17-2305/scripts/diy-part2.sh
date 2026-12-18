@@ -27,7 +27,7 @@
 #   package/feeds/packages/* 是符号链接，改 feeds/packages 下的文件即刻生效，
 #   defconfig 重新扫包时才会读到新版本。
 # =============================================================
-DEVICE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+DEVICE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OVR_DIR="$DEVICE_DIR/patches/feeds/packages"
 
 if [ -d "$OVR_DIR" ] && [ -d "./feeds/packages" ]; then

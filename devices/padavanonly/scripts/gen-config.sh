@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================
-# scripts/ci/gen-config.sh —— 生成本次编译用的 .config
+# scripts/gen-config.sh —— 生成本次编译用的 .config
 #
 #   基础配置（config/base.config）
 #     + 机型选择（单机型 / all=源码树里全部锐捷 X60 系）
@@ -31,8 +31,8 @@ if [ -z "$OW" ] || [ -z "$BASE" ] || [ -z "$DEVICE" ]; then
 fi
 
 CI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-EXTRA_FILE="${EXTRA_FILE:-$CI_DIR/../../config/extra-packages.config}"
-DEVICE_LIST_FILE="${DEVICE_LIST_FILE:-$CI_DIR/../../config/devices.txt}"
+EXTRA_FILE="${EXTRA_FILE:-$CI_DIR/../config/extra-packages.config}"
+DEVICE_LIST_FILE="${DEVICE_LIST_FILE:-$CI_DIR/../config/devices.txt}"
 
 [ -d "$OW" ]      || { echo "::error::源码目录不存在: $OW"; exit 1; }
 [ -f "$BASE" ]    || { echo "::error::基础配置不存在: $BASE"; exit 1; }

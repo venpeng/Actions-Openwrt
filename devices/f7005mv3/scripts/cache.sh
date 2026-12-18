@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================
-# scripts/ci/cache.sh —— 整体构建缓存助手（移植自 Actions-Ponwrt/pwrt-cache.sh）
+# scripts/cache.sh —— 整体构建缓存助手（移植自 Actions-Ponwrt/pwrt-cache.sh）
 #
 #   1) 缓存对象是目录本身，不自己打 tar（pack/unpack 只给 Release 备份通道用）：
 #        staging_dir/host*   host + hostpkg（go / python 在这）

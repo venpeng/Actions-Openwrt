@@ -33,9 +33,9 @@ H01 的默认 `DEVICE_PACKAGES`（`omcproxy`、`rtl9617c-pon-control`、`rtl9617
 | `upload_release` | `true` | 发布到 Release |
 | `reuse_toolchain` | `true` | 命中工具链缓存则跳过 tools + toolchain 编译 |
 
-配置固定读取 `configs/rtl9617c.config`（并叠加 `configs/release.config`）；`build-pt1500-h01-toolchain.yml` 的输入为 `branch`、`force_rebuild`。
+配置固定读取 `config/rtl9617c.config`（并叠加 `config/release.config`）；`build-pt1500-h01-toolchain.yml` 的输入为 `branch`、`force_rebuild`。
 
-## 附加插件（`configs/rtl9617c.config`）
+## 附加插件（`config/rtl9617c.config`）
 
 按指定清单保留；上游配置里已默认选中的原生套件（`luci-app-rtl9617c-pon` / `-pe` / `-qos-v2` /
 `-iptv-v2` / `-status-temp`、`luci-app-homeproxy`、`luci-app-upnp`、`luci-theme-argon` 等）不重复添加：
@@ -66,22 +66,21 @@ LAN 地址、主机名、主题（上游默认 argon）与固件版本信息保�
 - 工具链缓存：`toolchain-v3-<指纹>`，缓存 `staging_dir/host`、`staging_dir/toolchain-*`、
   `build_dir/toolchain-*`、`build_dir/host`；命中后把戳记推到未来 6 小时避免重编。
 - 下载缓存：`dl-<生效配置哈希>`，只对 `.config` 非注释行排序哈希，减少 feeds 增删导致的失效。
-- 指纹由 `devices/pt1500-h01/.github/scripts/toolchain-fingerprint.sh` 统一计算。
+- 指纹由 `devices/pt1500-h01/scripts/toolchain-fingerprint.sh` 统一计算。
 
 ## 目录结构
 
 ```
 devices/pt1500-h01/
-├── .config                                   # 与 configs/rtl9617c.config 同步的兜底配置
-├── .github/
-│   ├── actions/build-env/action.yml          # 宿主编译环境准备（Rust / clang / lld / 时区 / /workdir）
-│   ├── required-packages.txt                 # defconfig 后必选与禁装包清单
-│   └── scripts/toolchain-fingerprint.sh      # 工具链指纹算法
-├── configs/
+├── config/
 │   ├── rtl9617c.config                       # 平台套件 + 中文 LuCI + 指定附加插件
-│   └── release.config                        # 额外网络增强包（自动叠加）
-├── diy-part1.sh                              # feeds update 前：conntrack 修正 + homeproxy 兼容克隆
-├── diy-part2.sh                              # 配置加载后：时区 + IPTV 列表校验
+│   ├── release.config                        # 额外网络增强包（自动叠加）
+│   └── required-packages.txt                 # defconfig 后必选与禁装包清单
+├── scripts/
+│   ├── diy-part1.sh                          # feeds update 前：conntrack 修正 + homeproxy 兼容克隆
+│   ├── diy-part2.sh                          # 配置加载后：时区 + IPTV 列表校验
+│   ├── build-env/action.yml                  # 宿主编译环境准备（Rust / clang / lld / 时区 / /workdir）
+│   └── toolchain-fingerprint.sh              # 工具链指纹算法
 ├── files/www/iptv.m3u8                       # 默认 IPTV 列表
 └── README.md
 ```

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================
-# scripts/ci/verify-config.sh —— defconfig 之后的配置校验（ACRH17 23.05）
+# scripts/verify-config.sh —— defconfig 之后的配置校验（ZWRT / ZTE F7005MV3）
 #
 # 目的：把「几小时后才在编译期炸」的问题提前到 30 秒内暴露。
 #   defconfig 会静默丢弃源码树里不存在的符号 —— 机型选错、feeds 没装全、
@@ -8,7 +8,7 @@
 #
 # 用法: verify-config.sh <openwrt目录> <true|false>
 # 硬失败：板型不对、机型符号没选上
-# 软提示：无线方案 / 额外插件缺失（只 warning，不阻断）
+# 软提示：额外插件缺失（只 warning，不阻断）
 # =============================================================
 
 set -uo pipefail
@@ -17,12 +17,12 @@ OW="${1:-.}"
 EXTRA="${2:-false}"
 
 CI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-EXTRA_FILE="${EXTRA_FILE:-$CI_DIR/../../config/extra-packages.config}"
+EXTRA_FILE="${EXTRA_FILE:-$CI_DIR/../config/extra-packages.config}"
 
-BOARD="ipq40xx"
-SUBTARGET="generic"
+BOARD="${BOARD:-zte}"
+SUBTARGET="${SUBTARGET:-zx279133}"
 CONF="${BOARD}_${SUBTARGET}"
-DEVICE="${DEVICE:-asus_rt-ac42u}"
+DEVICE="${DEVICE:-zte_f7005mv3}"
 
 cd "$OW" || { echo "::error::无法进入 $OW"; exit 1; }
 [ -f .config ] || { echo "::error::缺少 .config"; exit 1; }
@@ -53,16 +53,20 @@ else
   FAIL=1
 fi
 
-# ---- 3) 无线方案（ipq40xx generic 走 ath10k-ct，不是 mt76 / mt_wifi）----
-if grep -qx 'CONFIG_PACKAGE_kmod-ath10k-ct=y' .config; then
-  echo "无线驱动   : kmod-ath10k-ct ✅"
-else
-  echo "::warning::CONFIG_PACKAGE_kmod-ath10k-ct 未启用 —— 这个机型靠它才有 5G"
-fi
+# ---- 3) 内核版本（ZWRT zte 目标当前是 7.3）----
+K=$(grep -oE '^CONFIG_LINUX_[0-9_]+=y' .config | head -1 | sed 's/^CONFIG_LINUX_//; s/=y$//; s/_/./g')
+echo "内核       : ${K:-?}"
+case "$K" in
+  7.3) ;;
+  6.*|7.*) echo "::warning::内核是 ${K}，不是预期的 7.3（ZWRT 升级了内核？确认 patches-7.3 还在）" ;;
+  *) echo "::warning::没有识别到 CONFIG_LINUX_* 内核版本符号" ;;
+esac
+
+# ---- 4) 语言 ----
 grep -q '^CONFIG_LUCI_LANG_zh_Hans=y' .config && echo "中文界面   : 已启用 ✅" \
   || echo "::warning::CONFIG_LUCI_LANG_zh_Hans 未启用，LuCI 将是英文"
 
-# ---- 4) 额外插件 ----
+# ---- 5) 额外插件 ----
 if [ "$EXTRA" = "true" ]; then
   MISS=""
   TOTAL=0
@@ -86,29 +90,43 @@ else
   echo "额外插件   : 已按要求关闭"
 fi
 
-# ---- 5) 体积粗估（rootfs 包清单行数，仅参考）----
-echo "包配置行数 : $(grep -c '^CONFIG_PACKAGE_.*=y' .config)"
-
-# ---- 6) sing-box / Go 版本（23.05 feeds 已冻结，靠 patches/feeds 覆盖）----
-# 启用 sing-box 时必须真的升到了 1.12.25，且 Go 工具链能编译它（>=1.23.1）。
-# 这一步只读 feeds/packages 里的 Makefile，不触发编译，几秒内暴露覆盖失败。
-if grep -qx 'CONFIG_PACKAGE_sing-box=y' .config; then
-  SB_MAKE="feeds/packages/net/sing-box/Makefile"
-  GO_MAKE="feeds/packages/lang/golang/golang/Makefile"
-  SB_VER="$(sed -n 's/^PKG_VERSION:=//p' "$SB_MAKE" 2>/dev/null | head -1)"
-  GO_MM="$(sed -n 's/^GO_VERSION_MAJOR_MINOR:=//p' "$GO_MAKE" 2>/dev/null | head -1)"
-  GO_PT="$(sed -n 's/^GO_VERSION_PATCH:=//p' "$GO_MAKE" 2>/dev/null | head -1)"
-  echo "sing-box   : ${SB_VER:-?}   Go: ${GO_MM:-?}.${GO_PT:-?}"
-  if [ "$SB_VER" != "1.12.25" ]; then
-    echo "::error::sing-box 版本是 ${SB_VER:-未知}，不是期望的 1.12.25 —— patches/feeds 覆盖没生效"
+# ---- 5c) 主题：bootstrap + argon（argon 为默认），不要 design ----
+# argon 的 LUCI_DEPENDS 带 +wget-any，缺 wget-ssl 会被 defconfig 整个丢掉；
+# argon 包自带 30_luci-theme-argon，首启会把 mediaurlbase 指向 /luci-static/argon。
+for sym in luci-theme-argon luci-theme-bootstrap wget-ssl; do
+  if grep -qx "CONFIG_PACKAGE_${sym}=y" .config; then
+    echo "主题包     : ${sym} ✅"
+  else
+    echo "::error::${sym} 没进 .config（argon 依赖 wget-any，缺 wget-ssl 会被丢弃）"
     FAIL=1
-  elif [ "$GO_MM" != "1.23" ]; then
-    echo "::error::Go 工具链是 ${GO_MM}.${GO_PT}，sing-box 1.12.25 需要 go >= 1.23.1"
+  fi
+done
+# design 在机型 DEVICE_PACKAGES 里，靠 gen-config 从 pon-onus.mk 摘掉；
+# 直接查源码树比查 .config 更接近 rootfs 实际会装什么。
+if [ -f target/linux/zte/image/pon-onus.mk ]; then
+  if grep -q 'luci-theme-design' target/linux/zte/image/pon-onus.mk; then
+    echo "::error::pon-onus.mk 的 DEVICE_PACKAGES 里仍有 luci-theme-design"
+    echo "         DEVICE_PACKAGES 是 image 层强制的，.config 关不掉，固件里会多出 design"
     FAIL=1
   else
-    echo "sing-box/Go: 版本校验通过 ✅"
+    echo "设计主题   : 已从 DEVICE_PACKAGES 移除 ✅"
   fi
 fi
+
+# ---- 5d) 单项插件校验已移除（luci-app-prism 已停止编译）----
+
+# ---- 6) 代理内核来源（homeproxy 依赖 sing-box，不是 helloworld）----
+if grep -qx 'CONFIG_PACKAGE_luci-app-homeproxy=y' .config; then
+  if grep -qx 'CONFIG_PACKAGE_sing-box=y' .config; then
+    SB=$(grep -m1 '^PKG_VERSION:=' feeds/packages/net/sing-box/Makefile 2>/dev/null | sed 's/.*:=//')
+    echo "代理       : homeproxy + sing-box ${SB:-?} ✅"
+  else
+    echo "::warning::homeproxy 选了，但 sing-box 没进 .config —— 面板会没有可用内核"
+  fi
+fi
+
+# ---- 7) 体积粗估（rootfs 包清单行数，仅参考）----
+echo "包配置行数 : $(grep -c '^CONFIG_PACKAGE_.*=y' .config)"
 
 echo "========================================"
 if [ "$FAIL" -ne 0 ]; then

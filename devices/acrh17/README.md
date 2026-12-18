@@ -22,8 +22,8 @@
 ```
 config/base.config   基础配置：除机型符号、除额外插件之外的完整配置
 config/extra-packages.config           额外插件清单（21 个符号）
-scripts/ci/gen-config.sh               基础配置 + 机型 + 插件 → openwrt/.config
-scripts/ci/verify-config.sh            defconfig 之后校验，30 秒内暴露静默丢包
+scripts/gen-config.sh               基础配置 + 机型 + 插件 → openwrt/.config
+scripts/verify-config.sh            defconfig 之后校验，30 秒内暴露静默丢包
 ```
 
 `gen-config.sh` 干四件事：
@@ -56,9 +56,9 @@ CONFIG_PACKAGE_ttyd=y          # 依赖也写上，关闭开关时才会一起 n
 mkdir -p /tmp/ow/target/linux/ipq40xx/image
 echo 'define Device/asus_rt-ac42u' > /tmp/ow/target/linux/ipq40xx/image/generic.mk
 
-bash scripts/ci/gen-config.sh /tmp/ow config/base.config true
+bash scripts/gen-config.sh /tmp/ow config/base.config true
 grep -c '^CONFIG_PACKAGE_.*=y' /tmp/ow/.config      # 292（含 ttyd）
-bash scripts/ci/verify-config.sh /tmp/ow true
+bash scripts/verify-config.sh /tmp/ow true
 ```
 
 ## 产物
@@ -78,10 +78,10 @@ Artifact：`OpenWrt_firmware_<机型>_<日期时间>`，同时发 Release（tag 
 .github/workflows/build-acrh17-2410.yml（仓库根）   唯一流水线
 config/base.config    基础配置
 config/extra-packages.config            额外插件清单
-scripts/ci/gen-config.sh                生成 .config
-scripts/ci/verify-config.sh             defconfig 后校验
-diysh/acrh17/diy-part1.sh               feeds 更新前（当前为空壳）
-diysh/acrh17/diy-part2.sh               feeds 更新后：网关 + WiFi SSID
+scripts/gen-config.sh                生成 .config
+scripts/verify-config.sh             defconfig 后校验
+scripts/diy-part1.sh               feeds 更新前（当前为空壳）
+scripts/diy-part2.sh               feeds 更新后：网关 + WiFi SSID
 附加插件选择.txt                       插件菜单路径备忘（人工参考，CI 不读）
 ```
 

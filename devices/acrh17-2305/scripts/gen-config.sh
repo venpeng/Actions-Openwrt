@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # =============================================================
-# scripts/ci/gen-config.sh —— 生成本次编译用的 .config（ACRH17）
+# scripts/gen-config.sh —— 生成本次编译用的 .config（ACRH17 23.05）
 #
-#   基础配置（config/base.config，源码可随 REPO_URL/REPO_BRANCH 切换）
+#   基础配置（devices/acrh17-2305/config/immortalwrt-23.05.config，源码可随 REPO_URL/REPO_BRANCH 切换）
 #     + 机型符号（asus_rt-ac42u）
 #     + 额外插件开关（config/extra-packages.config）
 #
@@ -32,7 +32,7 @@ if [ -z "$OW" ] || [ -z "$BASE" ]; then
 fi
 
 CI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-EXTRA_FILE="${EXTRA_FILE:-$CI_DIR/../../config/extra-packages.config}"
+EXTRA_FILE="${EXTRA_FILE:-$CI_DIR/../config/extra-packages.config}"
 
 # ACRH17 固定机型；要编别的 ipq40xx 设备时用 DEVICE= 覆盖
 DEVICE="${DEVICE:-asus_rt-ac42u}"

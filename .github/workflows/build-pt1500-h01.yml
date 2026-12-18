@@ -48,9 +48,9 @@ env:
   REPO_BRANCH: ${{ (github.event.inputs.branch && github.event.inputs.branch != 'auto') && github.event.inputs.branch || 'master' }}
 
   FEEDS_CONF: ''
-  CONFIG_FILE: devices/pt1500-h01/.config
-  DIY_P1_SH: devices/pt1500-h01/diy-part1.sh
-  DIY_P2_SH: devices/pt1500-h01/diy-part2.sh
+  CONFIG_FILE: devices/pt1500-h01/config/rtl9617c.config
+  DIY_P1_SH: devices/pt1500-h01/scripts/diy-part1.sh
+  DIY_P2_SH: devices/pt1500-h01/scripts/diy-part2.sh
 
   # 固定单机型 PT1500-H01
   SOC: rtl9617c
@@ -99,7 +99,7 @@ jobs:
 
     - name: 编译环境准备
       # 与 Toolchain Builder 共用同一个 composite action，避免 apt 依赖列表两处各写一份
-      uses: ./devices/pt1500-h01/.github/actions/build-env
+      uses: ./devices/pt1500-h01/scripts/build-env
       with:
         tz: ${{ env.TZ }}
 
@@ -143,7 +143,7 @@ jobs:
 
     - name: Load custom configuration
       run: |
-        CFG="devices/pt1500-h01/configs/${SOC}.config"
+        CFG="devices/pt1500-h01/config/${SOC}.config"
         CFG_DIR="devices/pt1500-h01/configs"
         if [ -e "$CFG" ]; then
           cp "$CFG" openwrt/.config
@@ -176,7 +176,7 @@ jobs:
     - name: 强制目标平台与机型
       run: |
         cd openwrt
-        # rtl9617c 自带的 configs/rtl9617c.config 是「多机型一起编」的，这里按输入的
+        # rtl9617c 自带的 config/rtl9617c.config 是「多机型一起编」的，这里按输入的
         # profile 收敛成单机型。
         #
         # ============================================================
@@ -361,7 +361,7 @@ jobs:
     # =========================================================
     - name: 校验关键包
       run: |
-        LIST="${{ github.workspace }}/devices/pt1500-h01/.github/required-packages.txt"
+        LIST="${{ github.workspace }}/devices/pt1500-h01/config/required-packages.txt"
         if [ ! -f "$LIST" ]; then
           echo "::error::缺少 ${LIST}（每个分支必须各有一份）"
           exit 1
@@ -402,7 +402,7 @@ jobs:
 
         if [ -n "$MISS" ]; then
           echo "::error::defconfig 之后这些包没有生效:$MISS"
-          echo "::error::先排除「清单写了当前源码没有的包」——检查 devices/pt1500-h01/.github/required-packages.txt"
+          echo "::error::先排除「清单写了当前源码没有的包」——检查 devices/pt1500-h01/config/required-packages.txt"
           echo "::error::再排查依赖不满足 / 源码没拉到（diy-part1.sh 的 clone 段与开关）"
           exit 1
         fi
@@ -435,7 +435,7 @@ jobs:
       run: |
         # 必须用共用脚本 —— Toolchain Builder 也用同一份，
         # 两边算法一旦分叉，cache key 就对不上，工具链永远命中不了。
-        bash "$GITHUB_WORKSPACE/devices/pt1500-h01/.github/scripts/toolchain-fingerprint.sh" /workdir/openwrt
+        bash "$GITHUB_WORKSPACE/devices/pt1500-h01/scripts/toolchain-fingerprint.sh" /workdir/openwrt
 
     - name: 恢复工具链缓存
       id: tc_cache
@@ -596,7 +596,7 @@ jobs:
         #   make defconfig 会给 feeds 里每个包都写一行
         #   「# CONFIG_PACKAGE_xxx is not set」，而 feeds 每天从上游拉新、包会增删，
         #   这一行也跟着增删 → 哈希漂移 → key 每次构建都不一样。
-        #   实测 2026-11-11：同一份 configs/*.config、只改了 workflow，
+        #   实测 2026-11-11：同一份 config/*.config、只改了 workflow，
         #   包数 2084 → 2082，key 连续三次全变，dl 缓存命中率归零，
         #   每次都白下 4~5 分钟，还把 10 GB 配额堆满。
         #   只取「真正生效的设置」（非注释、非空行）即可：上游增删包不影响 key，

@@ -2,7 +2,7 @@
 # ================================================================
 # diy-part1.sh —— 拉取可选插件到 package/custom
 # 运行目录: ponwrt 源码根目录（feeds 装完之后、加载 .config 之前）
-# 用法: 开关改 true，同时把 configs/<机型>.config 里对应的
+# 用法: 开关改 true，同时把 config/<机型>.config 里对应的
 #       "# CONFIG_PACKAGE_xxx is not set" 改成 "=y"
 # ================================================================
 echo "=========================================="
@@ -578,7 +578,7 @@ if [ -n "$(ls -A "$PKG_DIR" 2>/dev/null)" ]; then
     fi
   fi
 
-  # 与 configs/*.config 里 =y 的包一一对应；没进索引的会被 defconfig 静默剔除。
+  # 与 config/*.config 里 =y 的包一一对应；没进索引的会被 defconfig 静默剔除。
   [ "$ADD_FLUENT"    = "true" ] && REQUIRED="$REQUIRED luci-theme-fluent"
   [ "$ADD_OPENCLASH" = "true" ] && REQUIRED="$REQUIRED luci-app-openclash"
   [ "$ADD_PASSWALL"  = "true" ] && REQUIRED="$REQUIRED luci-app-passwall"

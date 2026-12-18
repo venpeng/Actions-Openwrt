@@ -57,14 +57,13 @@ git push origin padavanonly:yuzhii0718    # 一条命令同步另一个分支
 
 ```
 .github/workflows/（仓库根）
-  openwrt-builder.yml     统一主流程（源码由分支决定 / 机型 / 插件 / 缓存）
+  build-x60.yml           统一主流程（source=padavanonly / yuzhii0718 切换，机型 / 插件 / 缓存）
   cache-clean.yml         手动清缓存（默认 dry_run，先看再删）
 config/
-  base/padavanonly.config      基础 .config（不含机型符号、不含额外插件）
-  base/yuzhii0718.config       同上，对应二开源码
+  base.config                 基础 .config（不含机型符号、不含额外插件；padavanonly / yuzhii0718 各一份）
   devices.txt                  本源码支持的机型清单
   extra-packages.config        额外插件清单（改这里就能加/减插件）
-scripts/ci/
+scripts/
   gen-config.sh           基础配置 + 机型 + 插件 → .config
   verify-config.sh        defconfig 后校验（机型丢失直接中止）
   cache.sh                缓存 key / 恢复后处理 / 冻结戳 / 轮换 / 报告
@@ -76,7 +75,7 @@ scripts/ci/
 
 ### 1. 机型不写死在配置里
 
-`config/base/*.config` 里所有 `CONFIG_TARGET_*_DEVICE_*`、`CONFIG_DEFAULT_*` 都清掉了，
+`config/*.config` 里所有 `CONFIG_TARGET_*_DEVICE_*`、`CONFIG_DEFAULT_*` 都清掉了，
 编译前由 `gen-config.sh` 按下拉重新追加：
 
 - 单机型：`CONFIG_TARGET_mediatek_filogic_DEVICE_<机型>=y` + `CONFIG_TARGET_PROFILE="DEVICE_<机型>"`
@@ -124,13 +123,13 @@ ttyd / upnp / wechatpush / wol，以及它们的直接依赖。
 
 **加机型**（别的分区布局）→ 加进 workflow 的 `device` options，再补一条配置
 
-**改固件默认值**（IP、主机名、SSID、打补丁）→ 改 `scripts/ci/diy-part2.sh`
+**改固件默认值**（IP、主机名、SSID、打补丁）→ 改 `scripts/diy-part2.sh`
 （必须在 defconfig 之前写 `.config`，否则会被重新展开剔除）
 
-**换 feeds 源 / 加第三方 feed** → 改 `scripts/ci/diy-part1.sh`
+**换 feeds 源 / 加第三方 feed** → 改 `scripts/diy-part1.sh`
 
 **改基础配置**（内核选项、包选择）→ 建议本地 `make menuconfig` 后，
-把 `CONFIG_TARGET_*DEVICE*`、`CONFIG_DEFAULT_*`、额外插件那几行删掉，再覆盖 `config/base/<源码>.config`
+把 `CONFIG_TARGET_*DEVICE*`、`CONFIG_DEFAULT_*`、额外插件那几行删掉，再覆盖 `config/base.config`
 
 **缓存吃紧** → `Actions` → `Cache Clean`，前缀填 `mt7986-padavanonly-`，先 `dry_run=true` 看清楚
 
@@ -149,7 +148,7 @@ ttyd / upnp / wechatpush / wol，以及它们的直接依赖。
 
 旧的四个手动 workflow（`openwrt-builder-x60.yml` / `-x60-new` / `-x60-pro` / `-x60-pro-new`）
 已合并到 `openwrt-builder.yml`，原文件仍在 git 历史里可查。
-原来的 `config/x60/.config`、`config/x60-pro/.config` 已清洗成 `config/base/*.config`。
+原来的 `config/x60/.config`、`config/x60-pro/.config` 已清洗成 `config/base.config`。
 
 `master` 分支是拆分前的版本（带 `source` 下拉、可切两份源码）。现在按源码拆成
 `padavanonly` / `yuzhii0718` 两个分支，源码由运行时所在分支决定；切完默认分支后
