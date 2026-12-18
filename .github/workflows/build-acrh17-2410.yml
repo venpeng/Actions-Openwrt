@@ -128,6 +128,72 @@ jobs:
           make defconfig
           bash "$GITHUB_WORKSPACE/devices/acrh17/scripts/ci/verify-config.sh" "$PWD" "$EXTRA_PLUGINS"
 
+      # ---------------------------------------------------------------
+      # 缓存：dl（源码包）+ host 工具 / 工具链
+      #   两个 acrh17 workflow 各用各的前缀（acrh17-2305-* / acrh17-2410-*），
+      #   与其它机型互不挤占；23.05 与 24.10 的 GCC/libc/toolchain 不同，
+      #   工具链指纹也不同，key 不会撞。
+      # ---------------------------------------------------------------
+      - name: Compute cache keys
+        id: cachekeys
+        run: |
+          cd openwrt
+          # dl 缓存 key：只取 .config 里真正生效的行（注释行会随 feeds 包增删漂移）
+          DL_HASH=$(LC_ALL=C grep -vE '^[[:space:]]*#|^[[:space:]]*$' .config \
+            | LC_ALL=C sort | md5sum | cut -c1-16)
+          echo "dl_hash=$DL_HASH" >> "$GITHUB_OUTPUT"
+          # 工具链指纹：GCC/binutils/libc + toolchain/ 目录内容（与 pt1500 同一算法）
+          bash "$GITHUB_WORKSPACE/.github/scripts/toolchain-fingerprint.sh" /workdir/openwrt > /tmp/tc.txt
+          cat /tmp/tc.txt
+          TC_FP=$(sed -n 's/^指纹=//p' /tmp/tc.txt)
+          [ -n "$TC_FP" ] || { echo "::error::工具链指纹为空"; exit 1; }
+          echo "tc_fp=$TC_FP" >> "$GITHUB_OUTPUT"
+          echo "dl key: acrh17-2410-dl-$DL_HASH"
+          echo "tc key: acrh17-2410-tc-$TC_FP"
+
+      - name: Restore dl cache
+        uses: actions/cache@v5
+        with:
+          path: /workdir/openwrt/dl
+          key: acrh17-2410-dl-${{ steps.cachekeys.outputs.dl_hash }}
+          restore-keys: |
+            acrh17-2410-dl-
+
+      - name: Restore toolchain & host tools cache
+        id: tc_cache
+        uses: actions/cache/restore@v5
+        with:
+          # 四块缺一不可：只存 staging_dir 而没有 build_dir 里的 .built 戳记，
+          # make 会把 tools / 工具链重编一遍（20~40 分钟），等于白缓存。
+          path: |
+            /workdir/openwrt/staging_dir/host
+            /workdir/openwrt/staging_dir/toolchain-*
+            /workdir/openwrt/build_dir/toolchain-*
+            /workdir/openwrt/build_dir/host
+          key: acrh17-2410-tc-${{ steps.cachekeys.outputs.tc_fp }}
+          restore-keys: |
+            acrh17-2410-tc-
+
+      - name: Fix restored cache timestamps
+        # 刚 clone 的源码 mtime=现在，缓存里的戳记是几天前 → make 会认为要重编。
+        # 普通文件 touch 到「现在」，戳记统一推到「现在+6h」（必须同一个绝对时刻）。
+        if: steps.tc_cache.outputs.cache-matched-key != ''
+        run: |
+          cd /workdir/openwrt
+          DIRS="staging_dir/host build_dir/host"
+          for d in staging_dir/toolchain-* build_dir/toolchain-*; do [ -d "$d" ] && DIRS="$DIRS $d"; done
+          FUT=$(date -d 'now + 6 hours' '+%Y-%m-%d %H:%M:%S')
+          find $DIRS -type f ! -path '*/stamp/*' ! -name '.built*' ! -name '.configured*' \
+            ! -name '.prepared*' ! -name '.installed*' -exec touch -h {} + 2>/dev/null || true
+          find $DIRS \( -path '*/stamp/*' -o -name '.built*' -o -name '.configured*' \
+               -o -name '.prepared*' -o -name '.installed*' \) \
+            -exec touch -h -d "$FUT" {} + 2>/dev/null || true
+          for f in staging_dir/.prepared staging_dir/host/.prepared; do
+            if [ -e "$f" ]; then touch -h -d "$FUT" "$f"; fi
+          done
+          echo "缓存来源: ${{ steps.tc_cache.outputs.cache-matched-key }}"
+          echo "tools 戳记: $(ls staging_dir/host/stamp/.tools_compile_* 2>/dev/null | wc -l) 个；工具链完成戳: $(ls staging_dir/toolchain-*/stamp/.gcc_final_installed 2>/dev/null | wc -l) 个"
+
       - name: Download package
         id: package
         run: |
@@ -146,6 +212,17 @@ jobs:
           grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
           [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV
           echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
+
+      - name: Save toolchain & host tools cache
+        if: success() && steps.tc_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            /workdir/openwrt/staging_dir/host
+            /workdir/openwrt/staging_dir/toolchain-*
+            /workdir/openwrt/build_dir/toolchain-*
+            /workdir/openwrt/build_dir/host
+          key: acrh17-2410-tc-${{ steps.cachekeys.outputs.tc_fp }}
 
       - name: Check space usage
         if: (!cancelled())
