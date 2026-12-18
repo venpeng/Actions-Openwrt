@@ -113,16 +113,7 @@ if [ -f target/linux/zte/image/pon-onus.mk ]; then
   fi
 fi
 
-# ---- 5d) 额外插件清单与实际 .config 的一致性 ----
-if [ "$EXTRA" = "true" ]; then
-  for sym in luci-app-prism; do
-    if grep -qx "CONFIG_PACKAGE_${sym}=y" .config; then
-      echo "额外插件   : ${sym} ✅"
-    else
-      echo "::warning::${sym} 在清单里但没进 .config（源码树里没有这个包？）"
-    fi
-  done
-fi
+# ---- 5d) 单项插件校验已移除（luci-app-prism 已停止编译）----
 
 # ---- 6) 代理内核来源（homeproxy 依赖 sing-box，不是 helloworld）----
 if grep -qx 'CONFIG_PACKAGE_luci-app-homeproxy=y' .config; then
