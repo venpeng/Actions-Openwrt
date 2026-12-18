@@ -49,7 +49,9 @@ zstd 后不到 10 KB。
 ```
 config/zte.config            基础配置（7539 行，已剥离机型/profile/插件符号）
 config/extra-packages.config      额外插件清单（20 项，按 附加插件选择.txt）
-scripts/gen-config.sh          基础配置 + 机型 + 插件 -> openwrt/.config
+scripts/gen-config.sh          基础配置 + 机型 -> openwrt/.config
+scripts/diy-part1.sh           feeds 更新前钩子（换源 / 追加 feed 等）
+scripts/diy-part2.sh           额外插件 + 其它默认值定制（defconfig 前写入 .config）
 scripts/verify-config.sh       defconfig 后校验：目标/机型/内核/语言/插件/代理
 scripts/cache.sh               缓存助手：key/prepare/freeze/rollover/pack/unpack/status
 .github/workflows/build-f7005mv3.yml（仓库根）          主流程
@@ -58,16 +60,25 @@ scripts/cache.sh               缓存助手：key/prepare/freeze/rollover/pack/u
 附加插件选择.txt                 插件菜单路径备忘（人工参考，CI 不读）
 ```
 
-`gen-config.sh` 干四件事：
+流程和其它机型一致：
 
-1. 拷基础配置，兜底清掉 `CONFIG_TARGET_zte_zx279133_DEVICE_*` / `PROFILE` / `DEFAULT_*`
-2. 追加机型符号 `CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3=y` + `CONFIG_TARGET_PROFILE="DEVICE_zte_f7005mv3"`
-3. 按 `extra_plugins` 逐条写插件：`true` 写 `=y`，`false` 写 `# CONFIG_x is not set`
-4. 校验机型真的存在于 `target/linux/zte/image/*.mk`，不存在直接失败
+1. **`diy-part1.sh`**（源码 clone 后、feeds 更新前）：换 feeds 源 / 追加 feed / 改源码树默认值；
+   当前为空钩子（ZWRT 的 feeds 已钉在提交上，保持上游原样）
+2. **`gen-config.sh`**：拷基础配置并兜底清理，追加机型符号：
+   `CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3=y` + `CONFIG_TARGET_PROFILE="DEVICE_zte_f7005mv3"`，
+   并校验机型真的存在于 `target/linux/zte/image/*.mk`，不存在直接失败
+3. **`diy-part2.sh`**（.config 生成后、`make defconfig` 前）：按 `extra_plugins` 开关把
+   `config/extra-packages.config` 逐条写入 `.config`：`true` 写 `=y`，`false` 写
+   `# CONFIG_x is not set`；其它默认值定制（LAN IP、主机名、SSID 等）也写在这里
+4. **`verify-config.sh`**：`defconfig` 后校验目标 / 机型 / 内核 / 语言 / 额外插件 / 主题 / 代理
 
 机型符号必须追加而不是留在文件里 —— 否则换机型要改配置；而且 defconfig 会静默丢弃
 源码树里不存在的设备符号、回落到子目标默认机型，编出来是别的机器的固件。
 `verify-config.sh` 在 defconfig 后硬性检查这一点。
+
+> 额外插件写入放在 `diy-part2.sh`（defconfig 之前）：必须先删同名行再追加，避免同一符号
+> 出现两次、后写的被 Kconfig 前一次值带偏；同时 `extra_plugins=false` 时会把清单里的
+> 依赖也一起写成 `is not set`，不会留下孤儿依赖包。
 
 ## 换机型 / 换源码
 
@@ -78,7 +89,8 @@ scripts/cache.sh               缓存助手：key/prepare/freeze/rollover/pack/u
 - **换源码**：改 workflow 的 `REPO_URL` / `REPO_BRANCH`；缓存前缀跟着 `<源站>-<分支>` 变，
   不会串味。
 - **加插件**：只改 `config/extra-packages.config`，一行一条；依赖也写上，
-  这样 `extra_plugins=false` 时不会留下孤儿依赖包。
+  这样 `extra_plugins=false` 时不会留下孤儿依赖包。不需要改 `diy-part2.sh`，
+  它只负责按清单和开关写入。
 
 ## 常见坑
 

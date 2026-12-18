@@ -225,6 +225,14 @@ jobs:
             ${{ steps.cache-key.outputs.slug }}-dl-${{ env.REPO_BRANCH }}-
 
       # ---------------------------------------------------------------
+      # feeds 前钩子
+      # ---------------------------------------------------------------
+      - name: diy-part1 (before feeds)
+        run: |
+          cd "$CACHE_ROOT"
+          bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/diy-part1.sh"
+
+      # ---------------------------------------------------------------
       # feeds
       # ---------------------------------------------------------------
       - name: Update & install feeds
@@ -248,8 +256,13 @@ jobs:
           cd "$CACHE_ROOT"
           bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/gen-config.sh" \
             "$CACHE_ROOT" \
-            "$GITHUB_WORKSPACE/${CONFIG_BASE}" \
-            "$EXTRA_PLUGINS"
+            "$GITHUB_WORKSPACE/${CONFIG_BASE}"
+
+      # 额外插件清单与其它默认值定制都在 diy-part2.sh 里，defconfig 之前跑
+      - name: diy-part2 (extra plugins + customizations)
+        run: |
+          cd "$CACHE_ROOT"
+          bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/diy-part2.sh"
 
       - name: Defconfig & verify
         run: |
