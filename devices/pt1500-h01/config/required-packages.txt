@@ -14,8 +14,10 @@
 # ---------------------------------------------------------------
 rtl9617c-pon-control
 rtl9617c-pe-offload
+kmod-rtl9617c-dpi
 luci-app-rtl9617c-pon
 luci-app-rtl9617c-qos-v2
+luci-app-rtl9617c-qos-v2_WITH_DPI
 luci-app-rtl9617c-pe
 luci-i18n-rtl9617c-pon-zh-cn
 luci-i18n-rtl9617c-qos-v2-zh-cn

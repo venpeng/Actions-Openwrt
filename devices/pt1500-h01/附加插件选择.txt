@@ -19,6 +19,8 @@ LuCI ---> Applications ---> luci-app-rtl9617c-pe   #协处理器的看板
 LuCI ---> Applications ---> luci-app-rtl9617c-pon   #ONU 光链路管理
 
 LuCI ---> Applications ---> luci-app-rtl9617c-qos-v2    #硬件流控主力版
+LuCI ---> Applications ---> luci-app-rtl9617c-qos-v2 >> WITH_DPI    #QoS v2 硬件 DPI 流量识别
+Kernel modules ---> Network Devices ---> kmod-rtl9617c-dpi    #RTL9617C DPI 内核模块
 
 LuCI ---> Applications ---> luci-app-rtl9617c-status-temp   #SoC 实时温度
 

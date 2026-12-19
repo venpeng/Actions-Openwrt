@@ -41,6 +41,7 @@ H01 的默认 `DEVICE_PACKAGES`（`omcproxy`、`rtl9617c-pon-control`、`rtl9617
 `-iptv-v2` / `-status-temp`、`luci-app-homeproxy`、`luci-app-upnp`、`luci-theme-argon` 等）不重复添加：
 
 - Extra packages：`autocore`、`automount`、`cpufreq`
+- QoS v2 硬件 DPI：`kmod-rtl9617c-dpi`、`luci-app-rtl9617c-qos-v2_WITH_DPI`
 - 应用：`luci-app-autoreboot`、`luci-app-cpufreq`、`luci-app-ddns`（含 `ddns-scripts-cloudflare`）、
   `luci-app-homeproxy`（`sing-box-tiny`）、`luci-app-rtl9617c-iptv-v2`、`luci-app-rtl9617c-pe`、
   `luci-app-rtl9617c-pon`、`luci-app-rtl9617c-qos-v2`、`luci-app-rtl9617c-status-temp`、
@@ -60,6 +61,8 @@ H01 的默认 `DEVICE_PACKAGES`（`omcproxy`、`rtl9617c-pon-control`、`rtl9617
 - 校验 `files/www/iptv.m3u8` 已随 `files/` 带入 rootfs（访问 `http://192.168.1.1/iptv.m3u8`）
 
 LAN 地址、主机名、主题（上游默认 argon）与固件版本信息保持上游默认。
+
+宿主环境由 `scripts/build-env/action.yml` 准备：在 apt 操作前停用/卸载 snapd + firefox（避免 snap 安装卡 30 分钟），并补齐 `zstd`、`jq`、`fakeroot`、`quilt`、`re2c`、`lib32gcc-s1` 等宿主依赖。
 
 ## 缓存
 

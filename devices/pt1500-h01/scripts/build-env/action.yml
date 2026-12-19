@@ -25,6 +25,15 @@ runs:
         TARGET_TZ: ${{ inputs.tz }}
       run: |
         set -e
+        # 先停用并移除 snapd / firefox：GitHub runner 上 firefox 过渡包会触发
+        # snap 安装，连不上商店时能卡 30 分钟（与编译无关）；在 apt 操作前处理掉。
+        sudo systemctl stop snapd.service snapd.socket 2>/dev/null || true
+        sudo systemctl disable snapd.service snapd.socket 2>/dev/null || true
+        sudo systemctl mask snapd.service snapd.socket 2>/dev/null || true
+        sudo pkill -9 snapd 2>/dev/null || true
+        sudo apt-get purge -y firefox snapd 2>/dev/null || true
+        sudo rm -f /usr/bin/snap /snap/bin/firefox 2>/dev/null || true
+
         # ⚠ 清洗 sources.list.d 时**必须保住 ubuntu.sources**。
         #   Ubuntu 24.04 已经把主源从 /etc/apt/sources.list 迁到
         #   /etc/apt/sources.list.d/ubuntu.sources（deb822 格式）。
@@ -59,13 +68,18 @@ runs:
           libssl-dev libtool lld llvm lrzsz mkisofs msmtp ninja-build p7zip p7zip-full patch \
           pkgconf python3 python3-pyelftools python3-setuptools qemu-utils rsync scons \
           squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto \
-          xxd zlib1g-dev libgnutls28-dev libjson-c-dev libyaml-dev
+          xxd zlib1g-dev libgnutls28-dev libjson-c-dev libyaml-dev \
+          fakeroot genisoimage jq lib32gcc-s1 quilt re2c sharutils zstd \
+          python3-cryptography python3-requests python3-ply
         # 注意 1：模板原版这行里带 python2.7，24.04 已经没有该包，
         #         留着会让整条 apt install 直接失败，所以不要加回去。
         # 注意 2：24.04 用 libncurses5-dev 会通过 transitional package 装到
         #         libncurses-dev；将来被移除时改成 libncurses-dev 即可。
         #         上游 config 里 CONFIG_NCURSES 用的是 libncurses-dev 头文件，两者等价。
         # 注意 3：clang / lld / llvm 用于 rtl9617c-wfo-firmware 从源码实时编译 Taroko MIPS32 固件。
+        # 注意 4：fakeroot / genisoimage / jq / lib32gcc-s1 / quilt / re2c / sharutils / zstd
+        #         与 python3-cryptography/requests/ply 参考 ImmortalWrt 官方
+        #         init_build_environment.sh 补齐（仅装包，不引入官方脚本里的第三方 apt 源）。
 
         # rtl9617c-pon-control（Rust OMCI）与 openwrt-fttr 需要 cargo + aarch64-unknown-linux-musl
         export PATH="$HOME/.cargo/bin:/usr/share/rust/.cargo/bin:$PATH"
