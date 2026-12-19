@@ -131,7 +131,7 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 
 ## 约定
 
-- 基础配置里只放平台必需包；可开关的插件放 `extra-packages.config`，由 `extra_plugins` 输入控制（`pt1500-h01` 按新上游方式直接维护 `configs/rtl9617c.config`）
+- 基础配置里只放平台必需包；可开关的插件放 `extra-packages.config`，由 `extra_plugins` 输入控制（`pt1500-h01` 按新上游方式直接维护 `config/rtl9617c.config`）
 - 机型符号（`CONFIG_TARGET_*_DEVICE_*`）由 workflow 在 defconfig 前统一锁定追加
 - 产物文件名保持上游默认（不加时间戳），Release 固定 tag 滚动覆盖
 - 每次构建把实际生效的 `.config`、`build-info.txt`（源码全 SHA + feeds commit）放进产物，便于复现
