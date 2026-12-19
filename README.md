@@ -52,7 +52,6 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 │   ├── build-f7005mv3.yml        ZTE F7005MV3
 │   ├── build-pt1500-h01.yml      友华 PT1500-H01（2.5G PON）
 │   ├── build-pt1500-h01-toolchain.yml  PT1500-H01 工具链缓存构建
-│   ├── update-checker-pt1500-h01.yml   PT1500-H01 上游提交巡检
 │   ├── build-040g-md.yml          Nokia XG-040G-MD（Airoha AN7581）
 │   ├── cache-clean.yml           缓存清理（手动模式 + 每周轮换）
 │   └── cache-keepalive.yml       缓存保活（每 3 天，防 7 天回收）
