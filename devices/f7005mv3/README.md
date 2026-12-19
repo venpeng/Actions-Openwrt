@@ -9,11 +9,12 @@
 
 ## 怎么用
 
-`Actions` → `Build ZWRT (ZTE F7005MV3)` → `Run workflow`，五个输入：
+`Actions` → `Build ZWRT (ZTE F7005MV3)` → `Run workflow`，六个输入：
 
 | 输入 | 取值 | 说明 |
 | --- | --- | --- |
 | `source_branch` | `next`（默认） / `master` 等 | 上游源码分支（`next` 为 v4.0 开发线，`master` 为稳定线） |
+| `scope` | `firmware`（默认） / `toolchain-only` | 后者只编译 tools + 工具链并保存缓存，不编固件；固件编译总超时时先跑它预热 |
 | `extra_plugins` | `true`（默认） / `false` | 是否编译 `config/extra-packages.config` 里的插件（20 项，已停用 luci-app-prism） |
 | `cache` | `enable`（默认） / `disable` | `disable` = 不读不写缓存，冷编译排障用 |
 | `ccache` | `false`（默认） / `true` | 打开后首次多编一个 ccache，之后 target 侧重编更快 |

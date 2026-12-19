@@ -51,6 +51,14 @@ on:
         options:
           - 'true'
           - 'false'
+      scope:
+        description: '构建范围：firmware = 完整固件；toolchain-only = 只编译并保存工具链缓存（不编固件、不发 Release；固件编译总超时时先跑这个预热缓存）'
+        required: true
+        default: firmware
+        type: choice
+        options:
+          - firmware
+          - toolchain-only
 
 env:
   SOURCE: zwrt
@@ -71,6 +79,7 @@ env:
   CONFIG_BASE: devices/f7005mv3/config/zte.config
   EXTRA_PLUGINS: ${{ inputs.extra_plugins || 'true' }}
   USE_CACHE: ${{ inputs.cache || 'enable' }}
+  BUILD_SCOPE: ${{ github.event.inputs.scope || 'firmware' }}
   USE_CCACHE: ${{ inputs.ccache || 'false' }}
   UPLOAD_RELEASE: ${{ inputs.upload_release || 'true' }}
   TZ: Asia/Shanghai
@@ -168,7 +177,7 @@ jobs:
 
       - name: Restore dl cache
         id: dl-restore
-        if: env.USE_CACHE == 'enable'
+        if: env.USE_CACHE == 'enable' && env.BUILD_SCOPE != 'toolchain-only'
         uses: actions/cache/restore@v5
         continue-on-error: true
         with:
@@ -257,6 +266,7 @@ jobs:
       # ---------------------------------------------------------------
       - name: Download package
         id: package
+        if: env.BUILD_SCOPE != 'toolchain-only'
         run: |
           cd "$CACHE_ROOT"
           make download -j8
@@ -265,7 +275,7 @@ jobs:
           find dl -maxdepth 1 -type f -size -1024c -exec rm -f {} \;
 
       - name: Save dl cache
-        if: success() && env.USE_CACHE == 'enable' && steps.dl-restore.outputs.cache-hit != 'true'
+        if: success() && env.USE_CACHE == 'enable' && env.BUILD_SCOPE != 'toolchain-only' && steps.dl-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         continue-on-error: true
         with:
@@ -305,6 +315,7 @@ jobs:
 
       - name: Compile firmware
         id: compile
+        if: env.BUILD_SCOPE != 'toolchain-only'
         run: |
           cd "$CACHE_ROOT"
           set -o pipefail

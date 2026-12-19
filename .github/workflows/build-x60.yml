@@ -532,6 +532,7 @@ jobs:
           (!cancelled())
           && steps.resolve.outputs.cache == 'enable'
           && steps.tc-restore.outputs.cache-hit != 'true'
+          && steps.toolchain.outcome == 'success'
         continue-on-error: true
         uses: actions/cache/save@v5
         with:

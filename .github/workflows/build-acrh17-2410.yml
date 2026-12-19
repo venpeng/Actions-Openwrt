@@ -44,6 +44,14 @@ on:
         options:
           - 'true'
           - 'false'
+      scope:
+        description: '构建范围：firmware = 完整固件；toolchain-only = 只编译并保存工具链缓存（不编固件、不发 Release；固件编译总超时时先跑这个预热缓存）'
+        required: true
+        default: firmware
+        type: choice
+        options:
+          - firmware
+          - toolchain-only
 
 env:
   REPO_URL: https://github.com/immortalwrt/immortalwrt
@@ -57,6 +65,7 @@ env:
   UPLOAD_FIRMWARE: true
   EXTRA_PLUGINS: ${{ inputs.extra_plugins || 'true' }}
   UPLOAD_RELEASE: ${{ inputs.upload_release || 'true' }}
+  BUILD_SCOPE: ${{ github.event.inputs.scope || 'firmware' }}
   TZ: Asia/Shanghai
 
 # rollover 需要删除旧缓存；Release 使用 TOKEN
@@ -165,6 +174,7 @@ jobs:
 
       - name: Restore dl cache
         id: dl_restore
+        if: env.BUILD_SCOPE != 'toolchain-only'
         uses: actions/cache/restore@v5
         continue-on-error: true
         with:
@@ -181,6 +191,7 @@ jobs:
 
       - name: Download package
         id: package
+        if: env.BUILD_SCOPE != 'toolchain-only'
         run: |
           cd openwrt
           make download -j8
@@ -189,7 +200,7 @@ jobs:
           find dl -maxdepth 1 -type f -size -1024c -exec rm -f {} \;
 
       - name: Save dl cache
-        if: success() && steps.dl_restore.outputs.cache-hit != 'true'
+        if: success() && env.BUILD_SCOPE != 'toolchain-only' && steps.dl_restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         continue-on-error: true
         with:
@@ -234,6 +245,7 @@ jobs:
 
       - name: Compile the firmware
         id: compile
+        if: env.BUILD_SCOPE != 'toolchain-only'
         run: |
           cd openwrt
           echo -e "$(nproc) thread compile"
@@ -276,7 +288,7 @@ jobs:
 
       - name: Organize files
         id: organize
-        if: env.UPLOAD_FIRMWARE == 'true' && !cancelled()
+        if: env.BUILD_SCOPE != 'toolchain-only' && env.UPLOAD_FIRMWARE == 'true' && !cancelled()
         run: |
           cd openwrt/bin/targets/*/*
           rm -rf packages
@@ -314,7 +326,7 @@ jobs:
 
       - name: Generate release tag
         id: tag
-        if: env.UPLOAD_RELEASE == 'true' && !cancelled()
+        if: env.BUILD_SCOPE != 'toolchain-only' && env.UPLOAD_RELEASE == 'true' && !cancelled()
         run: |
           echo "release_tag=$(date +"%Y.%m.%d_%H%M")${{ env.DEVICE_NAME }}" >> $GITHUB_OUTPUT
           touch release.txt
@@ -331,6 +343,7 @@ jobs:
           files: ${{ env.FIRMWARE }}/*
 
       - name: Delete workflow runs
+        if: env.BUILD_SCOPE != 'toolchain-only'
         uses: Mattraks/delete-workflow-runs@main
         with:
           retain_days: 0
@@ -338,7 +351,7 @@ jobs:
 
       - name: Remove old Releases
         uses: dev-drprasad/delete-older-releases@master
-        if: env.UPLOAD_RELEASE == 'true' && !cancelled()
+        if: env.BUILD_SCOPE != 'toolchain-only' && env.UPLOAD_RELEASE == 'true' && !cancelled()
         with:
           keep_latest: 20
           delete_tags: true

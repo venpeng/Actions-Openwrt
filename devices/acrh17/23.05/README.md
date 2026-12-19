@@ -44,10 +44,11 @@ stable 给 `sdhci_msm_set_clock` 加了一行 `struct mmc_ios ios`，`msm_set_cl
 
 ## 怎么用
 
-`Actions` → `Build ImmortalWrt ACRH17 23.05` → `Run workflow`，两个输入：
+`Actions` → `Build ImmortalWrt ACRH17 23.05` → `Run workflow`，三个输入：
 
 | 输入 | 取值 | 说明 |
 | --- | --- | --- |
+| `scope` | `firmware`（默认） / `toolchain-only` | 后者只编译 tools + 工具链并保存缓存，不编固件；固件编译总超时时先跑它预热 |
 | `extra_plugins` | `true`（默认） / `false` | 是否编译 `config/extra-packages.config` 里的插件 |
 | `upload_release` | `true` / `false` | `false` 只上传 Artifact，不发 Release |
 

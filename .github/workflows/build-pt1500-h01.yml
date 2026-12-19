@@ -33,6 +33,14 @@ on:
         options:
           - 'true'
           - 'false'
+      scope:
+        description: '构建范围：firmware = 完整固件；toolchain-only = 只编译并保存工具链缓存（不编固件、不发 Release；固件编译总超时时先跑这个预热缓存）'
+        required: true
+        default: firmware
+        type: choice
+        options:
+          - firmware
+          - toolchain-only
 
 # =========================================================
 # 固定配置：
@@ -62,6 +70,7 @@ env:
   UPLOAD_RELEASE: ${{ github.event.inputs.upload_release || 'true' }}
   # 复用工具链：true = 工具链没变就吃缓存（默认）；false = 忽略缓存强制重编工具链
   REUSE_TOOLCHAIN: ${{ github.event.inputs.reuse_toolchain || 'true' }}
+  BUILD_SCOPE: ${{ github.event.inputs.scope || 'firmware' }}
 
   TZ: Asia/Shanghai
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -446,6 +455,7 @@ jobs:
 
     - name: Restore dl cache
       id: dl_restore
+      if: env.BUILD_SCOPE != 'toolchain-only'
       uses: actions/cache/restore@v5
       continue-on-error: true
       with:
@@ -471,9 +481,9 @@ jobs:
           echo "::notice::已选择「不复用工具链」，本次将从头编译工具链（会慢 20~40 分钟）"
           STATE="不复用（手动关闭）"
         elif [ -z "$MATCHED" ]; then
-          echo "::warning::工具链缓存未命中，本次会顺带把工具链一起编了（多花 20~40 分钟）"
+          echo "::warning::工具链缓存未命中，本次会编译并缓存工具链（约 20~40 分钟）"
           echo "::notice::本次工具链编完会立刻存一份 -early 缓存（$KEY-early），之后同提交可直接命中"
-          STATE="未命中，本次随固件一起编译"
+          STATE="未命中，本次编译并缓存工具链"
         elif [ "$HIT" = "true" ]; then
           echo "::notice::工具链缓存精确命中（$KEY），tools 和工具链都跳过"
           STATE="精确命中，tools + 工具链均跳过"
@@ -497,6 +507,7 @@ jobs:
 
     - name: Download package
       id: package
+      if: env.BUILD_SCOPE != 'toolchain-only'
       run: |
         cd openwrt
         make download -j8
@@ -511,7 +522,7 @@ jobs:
         find dl -maxdepth 1 -type f -size -1024c -printf '%s\t%p\n' -exec rm -f {} + || true
 
     - name: Save dl cache
-      if: success() && steps.dl_restore.outputs.cache-hit != 'true'
+      if: success() && env.BUILD_SCOPE != 'toolchain-only' && steps.dl_restore.outputs.cache-hit != 'true'
       uses: actions/cache/save@v5
       continue-on-error: true
       with:
@@ -554,6 +565,7 @@ jobs:
 
     - name: Compile the firmware
       id: compile
+      if: env.BUILD_SCOPE != 'toolchain-only'
       run: |
         cd openwrt
         echo "$(nproc) thread compile"
@@ -661,7 +673,7 @@ jobs:
         files: ${{ env.FIRMWARE }}/*
 
     - name: Delete workflow runs
-      if: (!cancelled())
+      if: env.BUILD_SCOPE != 'toolchain-only' && !cancelled()
       uses: Mattraks/delete-workflow-runs@main
       with:
         retain_days: 0
@@ -673,7 +685,7 @@ jobs:
     #   keep_latest: 3  → 只留最新 3 个
     #   delete_tags: true → --cleanup-tag 连 tag 一起删
     - name: Remove old Releases
-      if: env.UPLOAD_RELEASE == 'true' && !cancelled()
+      if: env.BUILD_SCOPE != 'toolchain-only' && env.UPLOAD_RELEASE == 'true' && !cancelled()
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |

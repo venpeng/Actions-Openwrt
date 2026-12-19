@@ -1373,8 +1373,9 @@ jobs:
 
       - name: Remove old releases
         uses: dev-drprasad/delete-older-releases@v0.3.4
-        # 必须 success()：失败时删 tag 会让已发布的下载链接全部 404
-        if: env.UPLOAD_RELEASE == 'true' && success()
+        # 必须 success()：失败时删 tag 会让已发布的下载链接全部 404；
+        # toolchain-only 没有发布新固件，也不能去删旧 Release。
+        if: env.BUILD_SCOPE != 'toolchain-only' && env.UPLOAD_RELEASE == 'true' && success()
         with:
           keep_latest: 10
           delete_tags: true

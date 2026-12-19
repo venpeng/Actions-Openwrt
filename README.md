@@ -89,14 +89,16 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 | Workflow | 输入 |
 |---|---|
 | `build-x60.yml` | `source`（padavanonly / yuzhii0718）、`branch`、`device`（X60 / X60-Pro）、`extra_plugins`、`scope`、`cache`、`upload_release` |
-| `build-acrh17-2410.yml` | `extra_plugins`、`upload_release` |
-| `build-acrh17-2305.yml` | `extra_plugins`、`upload_release` |
-| `build-f7005mv3.yml` | `source_branch`（默认 next）、`extra_plugins`、`cache`、`ccache`、`upload_release` |
-| `build-pt1500-h01.yml` | `branch`（默认 master）、`upload_release`、`reuse_toolchain`（源码固定 `crysister/rtl9617c-immortalwrt`，机型固定 `youhua_pt1500_h01_2p5g`，配置固定 `config/rtl9617c.config`） |
+| `build-acrh17-2410.yml` | `scope`（firmware / toolchain-only）、`extra_plugins`、`upload_release` |
+| `build-acrh17-2305.yml` | `scope`（firmware / toolchain-only）、`extra_plugins`、`upload_release` |
+| `build-f7005mv3.yml` | `scope`（firmware / toolchain-only）、`source_branch`（默认 next）、`extra_plugins`、`cache`、`ccache`、`upload_release` |
+| `build-pt1500-h01.yml` | `scope`（firmware / toolchain-only）、`branch`（默认 master）、`upload_release`、`reuse_toolchain`（源码固定 `crysister/rtl9617c-immortalwrt`，机型固定 `youhua_pt1500_h01_2p5g`，配置固定 `config/rtl9617c.config`） |
 | `build-040g-md.yml` | `branch`（默认 master）、`extra_plugins`、`scope`、`prebuilt_host`、`ignore_cache`、`upload_release`、加密加速开关（机型固定 `nokia_xg-040g-md-ubi` / `an7581`，无需选 source/soc/profile） |
 | `cache-clean.yml` | `mode`（list / rollover / prefix / all）、`prefix` |
 
 路径：**Actions → 对应 workflow → Run workflow**。
+
+> **`scope` 选项（全部机型都有，默认 `firmware`）**：`firmware` = 完整编译并出固件；`toolchain-only` = 只编译 tools + 工具链并保存缓存，不下载包、不编固件、不发 Release。固件编译容易超时（首次冷编 / 免费 runner 350 分钟上限）时，先跑一次 `toolchain-only` 把缓存建好，之后 `firmware` 直接命中工具链缓存。
 
 ---
 
@@ -110,7 +112,7 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 | 工具链 key | `<前缀>-tc-<上游完整提交号>`，`restore-keys` 前缀回退上一代；编完工具链先存 `-early` |
 | dl key | `<前缀>-dl-<ISO 年周号>`（同周共享） |
 | 缓存路径 | `.ccache` + `staging_dir/host*` + `staging_dir/tool*`；`build_dir` 不进缓存，host 包戳由 `freeze/thaw` 存进 `staging_dir/host/.builddir-stamps` |
-| 恢复后处理 | `openwrt-cache.sh prepare`：还原戳镜像、非 target stamp 统一推到未来 +6h、写 `tmp/.build`、自检 host/交叉 gcc |
+| 恢复后处理 | `openwrt-cache.sh prepare`：还原戳镜像、写 `tmp/.build`、非 target stamp 与 `.prepared` 刷成当前时间、非破坏性自检 host/交叉工具链 |
 | 自动轮换 | 构建成功后 `cache-rollover` job：每前缀只留本次工具链缓存 + 本周 dl |
 | 保活 | `cache-keepalive.yml` 每 3 天按家族恢复最新一代，刷新 lastAccessedAt |
 

@@ -27,6 +27,7 @@ H01 的默认 `DEVICE_PACKAGES`（`omcproxy`、`rtl9617c-pon-control`、`rtl9617
 
 | 输入 | 默认 | 说明 |
 |---|---|---|
+| `scope` | `firmware` | 默认完整固件；`toolchain-only` 只编译 tools + 工具链并保存缓存，不编固件（固件编译总超时时先跑它预热） |
 | `branch` | `master` | 源码分支；`auto` 等同 `master`；可手填分支/tag/SHA |
 | `upload_release` | `true` | 发布到 Release |
 | `reuse_toolchain` | `true` | 命中工具链缓存则跳过 tools + toolchain 编译 |
