@@ -214,8 +214,12 @@ jobs:
         run: |
           cd openwrt
           make download -j8
-          find dl -size -1024c -exec ls -l {} \;
-          find dl -size -1024c -exec rm -f {} \;
+          # 只清理 dl 顶层的坏包（下载失败留下的小文件）。
+          # ⚠ 不能递归 find dl：dl/go-mod-cache 里是 Go 模块缓存，大量源码/元数据
+          #   文件小于 1KB，被误删后会出现「no required module provides package」
+          #   （缓存命中恢复 go-mod-cache 后必现）。
+          find dl -maxdepth 1 -type f -size -1024c -exec ls -l {} \;
+          find dl -maxdepth 1 -type f -size -1024c -exec rm -f {} \;
 
       - name: Compile the firmware
         id: compile
