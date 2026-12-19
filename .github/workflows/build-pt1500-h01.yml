@@ -149,7 +149,7 @@ jobs:
     - name: Load custom configuration
       run: |
         CFG="devices/pt1500-h01/config/${SOC}.config"
-        CFG_DIR="devices/pt1500-h01/configs"
+        CFG_DIR="devices/pt1500-h01/config"
         if [ -e "$CFG" ]; then
           cp "$CFG" openwrt/.config
           echo "✅ 已加载配置: $CFG"
