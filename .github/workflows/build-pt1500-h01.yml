@@ -103,7 +103,7 @@ jobs:
         fi
 
     - name: 编译环境准备
-      # 与 Toolchain Builder 共用同一个 composite action，避免 apt 依赖列表两处各写一份
+      # 编译依赖统一维护在 devices/pt1500-h01/scripts/build-env（composite action）
       uses: ./devices/pt1500-h01/scripts/build-env
       with:
         tz: ${{ env.TZ }}
@@ -472,7 +472,7 @@ jobs:
           STATE="不复用（手动关闭）"
         elif [ -z "$MATCHED" ]; then
           echo "::warning::工具链缓存未命中，本次会顺带把工具链一起编了（多花 20~40 分钟）"
-          echo "::notice::下次想省这段时间：先去跑 Toolchain Builder，它会单独把 $KEY 编好存起来"
+          echo "::notice::本次工具链编完会立刻存一份 -early 缓存（$KEY-early），之后同提交可直接命中"
           STATE="未命中，本次随固件一起编译"
         elif [ "$HIT" = "true" ]; then
           echo "::notice::工具链缓存精确命中（$KEY），tools 和工具链都跳过"

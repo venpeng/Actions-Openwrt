@@ -1,9 +1,7 @@
 #
 # 编译环境准备（composite action）
 #
-# 被两个 workflow 共用，避免 apt 依赖列表在两处各写一份、将来改漏一处：
-#   .github/workflows/build-pt1500-h01-toolchain.yml
-#   .github/workflows/build-pt1500-h01.yml
+# 由 .github/workflows/build-pt1500-h01.yml 调用（apt 依赖只在这里维护一份）。
 #
 name: 编译环境准备
 description: 安装 RTL9617C 编译依赖、设置时区、准备 /workdir

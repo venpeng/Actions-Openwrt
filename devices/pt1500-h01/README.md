@@ -22,7 +22,6 @@ H01 的默认 `DEVICE_PACKAGES`（`omcproxy`、`rtl9617c-pon-control`、`rtl9617
 | Workflow | 作用 |
 |---|---|
 | `.github/workflows/build-pt1500-h01.yml` | 固件构建：拉源码 → diy-part1 → feeds → 载入配置 → 锁定机型/defconfig → 校验关键包 → 工具链/下载缓存 → 编译 → 发布 Release |
-| `.github/workflows/build-pt1500-h01-toolchain.yml` | 单独编译并缓存工具链（约 20~40 分钟），固件构建命中后跳过 tools + toolchain 编译 |
 
 `build-pt1500-h01.yml` 主要输入（源码固定 `crysister/rtl9617c-immortalwrt`，机型固定 `youhua_pt1500_h01_2p5g`，不再提供 source / profile 下拉）：
 
@@ -32,7 +31,8 @@ H01 的默认 `DEVICE_PACKAGES`（`omcproxy`、`rtl9617c-pon-control`、`rtl9617
 | `upload_release` | `true` | 发布到 Release |
 | `reuse_toolchain` | `true` | 命中工具链缓存则跳过 tools + toolchain 编译 |
 
-配置固定读取 `config/rtl9617c.config`（并叠加 `config/release.config`）；`build-pt1500-h01-toolchain.yml` 的输入为 `branch`、`force_rebuild`。
+配置固定读取 `config/rtl9617c.config`（并叠加 `config/release.config`）。
+工具链不单独跑 workflow：缓存未命中时在固件构建里一起编（tools + toolchain），编完立刻存 `-early` 快照，编译成功后存正式 key；之后同一提交/前缀可直接命中跳过。
 
 ## 附加插件（`config/rtl9617c.config`）
 
