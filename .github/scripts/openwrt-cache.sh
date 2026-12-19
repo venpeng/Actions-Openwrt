@@ -164,22 +164,31 @@ thaw_host_stamps() {
 }
 
 host_self_check() {
-  local host_ok=true toolchain_ok=true go_hit
+  local host_ok=true toolchain_ok=true go_hit hostbins
   go_hit=$(find staging_dir -path '*/bin/go' \( -type f -o -type l \) 2>/dev/null | head -1)
   echo "=== host 工具链自检 ==="
   [ -n "$go_hit" ] && echo "  go : $go_hit" || echo "  go : 不存在（无 Go 包的机型可忽略）"
 
-  if [ ! -x staging_dir/host/bin/gcc ]; then
+  # ⚠ 不能检查 staging_dir/host/bin/gcc：OpenWrt 的 host 编译器是系统 gcc
+  #   （/usr/bin/gcc），tools/ 不产出 staging_dir/host/bin/gcc。之前这里
+  #   把缺失当异常并 rm -rf staging_dir/host，导致缓存命中后 host 工具被
+  #   整个删掉、tools 全量重编（f7005 第二次构建 tools/flex 失败的根因）。
+  #   现在只做非破坏性检查：缺东西只告警，具体重编交给 make 自己判断。
+  hostbins=$(ls -1 staging_dir/host/bin 2>/dev/null | wc -l)
+  if [ "${hostbins:-0}" -gt 0 ] || ls staging_dir/host/stamp/*_installed >/dev/null 2>&1; then
+    echo "  host  : staging_dir/host 在位（bin 下 ${hostbins} 项）"
+  else
     host_ok=false
-    echo "::warning::缓存里缺 staging_dir/host/bin/gcc —— 清掉 host 缓存，本轮补编 tools"
-    rm -rf staging_dir/host staging_dir/hostpkg
+    echo "::warning::缓存里 staging_dir/host 似乎不完整（bin 为空且无 installed 戳）—— 本轮 make 会补编 tools"
   fi
-  if ! ls staging_dir/toolchain-*/bin/*-gcc >/dev/null 2>&1; then
+
+  if ls staging_dir/toolchain-*/bin/*-gcc >/dev/null 2>&1; then
+    echo "  cross : $(ls staging_dir/toolchain-*/bin/*-gcc | head -1)"
+  else
     toolchain_ok=false
-    echo "::warning::缓存里缺交叉工具链 gcc —— 清掉 toolchain 缓存，本轮补编工具链"
-    rm -rf staging_dir/toolchain-*
+    echo "::warning::缓存里缺交叉工具链 gcc —— 本轮会补编 toolchain"
   fi
-  [ "$host_ok" = true ] && [ "$toolchain_ok" = true ] && echo "✅ host 工具链与交叉工具链在位"
+  [ "$host_ok" = true ] && [ "$toolchain_ok" = true ] && echo "✅ host 工具与交叉工具链在位"
   # 供 workflow 判断是否跳过工具链编译（x60 等步骤会读这两个输出）
   out "host_ok=$host_ok"
   out "toolchain_ok=$toolchain_ok"
@@ -188,10 +197,9 @@ host_self_check() {
 # ---------------------------------------------------------------
 # prepare —— 恢复缓存后让 make 认账
 #   1) 先还原 build_dir 的 host 戳（旧 mtime）
-#   2) 把 staging_dir 下「非 target」stamp 文件统一推到未来（now + 6h）
-#      → .prepared / info.mk / gcc_final_installed 都比本次新建的
-#        tmp/.build 与刚 clone 的源码新，make 不会误判要重编
-#   3) 写 tmp/.build
+#   2) 写 tmp/.build 后，把 staging_dir 下「非 target」stamp 与 .prepared
+#      统一刷成当前时间（不推未来，避免 Clock skew）→ 比 tmp/.build 与刚
+#      clone 的 tools/toolchain 源码新，make 不会误判要重编
 #   ⚠ 不碰 staging_dir/target-*：那是固件包安装标记，target 侧本次可能
 #     需要重编（配置/源码已变），不能伪装成已安装。
 #   ⚠ 不创建 tools/stamp-compile / toolchain/stamp-compile 同名文件：
@@ -204,26 +212,29 @@ cmd_prepare() {
 
   thaw_host_stamps
 
-  local FUT nstamp=0 d
-  FUT=$(date -d 'now + 6 hours' '+%Y-%m-%d %H:%M:%S')
+  # 时间基准全部用「现在」，不要推到未来：
+  #   - 之前 touch -d 'now + 6h' 会让每个子 make 报
+  #     `info.mk has modification time ... in the future` + Clock skew detected。
+  #   - 顺序：先写 tmp/.build，再把非 target 的 stamp/.prepared 刷成现在，
+  #     保证 stamp 晚于 tmp/.build（stampfile 规则以 tmp/.build 为前置），
+  #     也晚于刚 clone 的 tools/、toolchain/ 源码（clone 在 prepare 之前）。
+  #   - .prepared 是 PrepareStaging 的完成标记，也要比 tmp/.build 新。
+  mkdir -p tmp
+  echo "1" > tmp/.build
+
+  local nstamp=0 d f
   while IFS= read -r d; do
     [ -d "$d" ] || continue
-    find "$d" -type f -exec touch -h -d "$FUT" {} + 2>/dev/null || true
+    find "$d" -type f -exec touch -h {} + 2>/dev/null || true
     nstamp=$((nstamp + $(find "$d" -type f 2>/dev/null | wc -l)))
   done <<< "$(find staging_dir -type d -name stamp -not -path '*target*' 2>/dev/null)"
 
-  # .prepared 与 toolchain info.mk 也是依赖链上的时间基准，同样推到未来
-  local f
-  for f in staging_dir/.prepared staging_dir/host/.prepared staging_dir/hostpkg/.prepared \
-           staging_dir/toolchain-*/info.mk; do
-    [ -e "$f" ] && touch -h -d "$FUT" "$f" 2>/dev/null || true
+  for f in staging_dir/.prepared staging_dir/host/.prepared staging_dir/hostpkg/.prepared; do
+    [ -e "$f" ] && touch -h "$f" 2>/dev/null || true
   done
-
-  mkdir -p tmp
-  echo "1" > tmp/.build
   find staging_dir -maxdepth 1 -type d -exec touch {} + 2>/dev/null || true
 
-  echo "已刷新非 target stamp ${nstamp} 个（统一推到 ${FUT}）"
+  echo "已刷新非 target stamp ${nstamp} 个（刷成当前时间，不推未来）"
   echo "已写入 tmp/.build"
 
   host_self_check
