@@ -62,6 +62,7 @@ on:
 env:
   REPO_URL: https://github.com/immortalwrt/immortalwrt
   REPO_BRANCH: openwrt-23.05
+  CACHE_DEVICE: acrh17-2305
   FEEDS_CONF: feeds.conf.default
   CONFIG_BASE: devices/acrh17/23.05/config/immortalwrt-23.05.config
   DIY_P1_SH: devices/acrh17/23.05/scripts/diy-part1.sh
@@ -72,9 +73,18 @@ env:
   UPLOAD_RELEASE: ${{ inputs.upload_release || 'true' }}
   TZ: Asia/Shanghai
 
+# rollover 需要删除旧缓存；Release 使用 TOKEN
+permissions:
+  contents: write
+  actions: write
+
 jobs:
   build:
     runs-on: ubuntu-22.04
+    outputs:
+      cache_prefix: ${{ steps.cachekeys.outputs.prefix }}
+      cache_key: ${{ steps.cachekeys.outputs.key }}
+      dl_key: ${{ steps.cachekeys.outputs.dl_key }}
 
     steps:
       - name: Checkout
@@ -144,107 +154,71 @@ jobs:
           bash "$GITHUB_WORKSPACE/devices/acrh17/23.05/scripts/verify-config.sh" "$PWD" "$EXTRA_PLUGINS"
 
       # ---------------------------------------------------------------
-      # 缓存：dl（源码包 + go-mod-cache）+ host/hostpkg 工具 + 工具链
-      #   两个 acrh17 workflow 各用各的前缀（acrh17-2305-* / acrh17-2410-*），
-      #   与其它机型互不挤占；23.05 与 24.10 的 GCC/libc/toolchain 不同，
-      #   工具链指纹也不同，key 不会撞。
-      #
-      #   - 显式 restore/save：只在成功时保存，不再用会自动 post-save 的 actions/cache
-      #   - 工具链编完立即存一份 -early，后面 target 编译超时/失败也不丢工具链
-      #   - 路径用 host* / tool* 通配，覆盖 host 与 hostpkg（Go 宿主工具在 hostpkg）
-      #   - tc key 加 v2：旧缓存没含 hostpkg/build_dir/hostpkg，避免误命中旧格式
-      #   - dl key 按「分支 + 年周号」，不随插件/配置改动漂移；编译成功后保存，
-      #     这样编译期填充的 dl/go-mod-cache 也能复用
+      # 统一缓存（全部机型共用 .github/scripts/openwrt-cache.sh）
+      #   prefix = wrt-<机型>-<源码>-<分支>
+      #   工具链 = prefix-tc-<提交号>（-early 为编完工具链的早期快照）
+      #   dl     = prefix-dl-<年周号>
+      #   路径   = .ccache + staging_dir/host* + staging_dir/tool*
+      #            build_dir 不进缓存，host 包戳由 freeze/thaw 随缓存走
       # ---------------------------------------------------------------
       - name: Compute cache keys
         id: cachekeys
-        run: |
-          cd openwrt
-          # 工具链指纹：GCC/binutils/libc + toolchain/ 目录内容（与 pt1500 同一算法）
-          bash "$GITHUB_WORKSPACE/devices/acrh17/23.05/scripts/toolchain-fingerprint.sh" /workdir/openwrt > /tmp/tc.txt
-          cat /tmp/tc.txt
-          TC_FP=$(sed -n 's/^指纹=//p' /tmp/tc.txt)
-          [ -n "$TC_FP" ] || { echo "::error::工具链指纹为空"; exit 1; }
-          # dl key：分支 + ISO 年周号（同周共享，不因改插件清单而换 key）
-          BR_SLUG=$(printf '%s' "${REPO_BRANCH:-unknown}" | tr -c 'A-Za-z0-9._-' '-')
-          WEEK=$(date -u +%Y%V)
-          DL_KEY="acrh17-2305-dl-${BR_SLUG}-${WEEK}"
-          echo "tc_fp=$TC_FP" >> "$GITHUB_OUTPUT"
-          echo "dl_key=$DL_KEY" >> "$GITHUB_OUTPUT"
-          echo "tc key: acrh17-2305-tc-v2-$TC_FP"
-          echo "dl key: $DL_KEY"
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" key /workdir/openwrt
+
+      - name: Restore build cache
+        id: tc_cache
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          key: ${{ steps.cachekeys.outputs.key }}
+          restore-keys: |
+            ${{ steps.cachekeys.outputs.prefix }}-tc-
+          path: |
+            /workdir/openwrt/.ccache
+            /workdir/openwrt/staging_dir/host*
+            /workdir/openwrt/staging_dir/tool*
 
       - name: Restore dl cache
         id: dl_restore
         uses: actions/cache/restore@v5
         continue-on-error: true
         with:
-          path: /workdir/openwrt/dl
           key: ${{ steps.cachekeys.outputs.dl_key }}
           restore-keys: |
-            acrh17-2305-dl-
+            ${{ steps.cachekeys.outputs.prefix }}-dl-
+          path: /workdir/openwrt/dl
 
-      - name: Restore toolchain & host tools cache
-        id: tc_cache
-        uses: actions/cache/restore@v5
-        with:
-          # 四类路径都要：staging_dir/host*（host + hostpkg）、tool*（工具链）、
-          # build_dir/host*（host 包的 .built 戳记）、build_dir/toolchain-*。
-          # 漏了 build_dir 的戳记，make 会把 tools / 工具链重编一遍（20~40 分钟），
-          # 等于白缓存；漏了 hostpkg 则 Go 等宿主包每轮重编。
-          path: |
-            /workdir/openwrt/staging_dir/host*
-            /workdir/openwrt/staging_dir/tool*
-            /workdir/openwrt/build_dir/host*
-            /workdir/openwrt/build_dir/toolchain-*
-          key: acrh17-2305-tc-v2-${{ steps.cachekeys.outputs.tc_fp }}
-          restore-keys: |
-            acrh17-2305-tc-v2-
-
-      - name: Fix restored cache timestamps
-        # 刚 clone 的源码 mtime=现在，缓存里的戳记是几天前 → make 会认为要重编。
-        # 普通文件 touch 到「现在」，戳记统一推到「现在+6h」（必须同一个绝对时刻）。
+      - name: Prepare restored cache
         if: steps.tc_cache.outputs.cache-matched-key != ''
         run: |
-          cd /workdir/openwrt
-          DIRS=""
-          for d in staging_dir/host* build_dir/host* staging_dir/tool* build_dir/toolchain-*; do
-            [ -d "$d" ] && DIRS="$DIRS $d"
-          done
-          FUT=$(date -d 'now + 6 hours' '+%Y-%m-%d %H:%M:%S')
-          find $DIRS -type f ! -path '*/stamp/*' ! -name '.built*' ! -name '.configured*' \
-            ! -name '.prepared*' ! -name '.installed*' -exec touch -h {} + 2>/dev/null || true
-          find $DIRS \( -path '*/stamp/*' -o -name '.built*' -o -name '.configured*' \
-               -o -name '.prepared*' -o -name '.installed*' \) \
-            -exec touch -h -d "$FUT" {} + 2>/dev/null || true
-          for f in staging_dir/.prepared staging_dir/host/.prepared staging_dir/hostpkg/.prepared; do
-            if [ -e "$f" ]; then touch -h -d "$FUT" "$f"; fi
-          done
           echo "缓存来源: ${{ steps.tc_cache.outputs.cache-matched-key }}"
-          echo "tools 戳记: $(ls staging_dir/host/stamp/.tools_compile_* 2>/dev/null | wc -l) 个；工具链完成戳: $(ls staging_dir/tool*/stamp/.gcc_final_installed 2>/dev/null | wc -l) 个"
+          bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" prepare /workdir/openwrt
 
       - name: Download package
         id: package
         run: |
           cd openwrt
           make download -j8
-          # 只清理 dl 顶层的坏包（下载失败留下的小文件）。
-          # ⚠ 不能递归 find dl：dl/go-mod-cache 里是 Go 模块缓存，大量源码/元数据
-          #   文件小于 1KB，被误删后会出现「no required module provides package」
-          #   （缓存命中恢复 go-mod-cache 后必现）。
+          # 只清理 dl 顶层的小文件（下载失败残留）；不要递归碰 go-mod-cache
           find dl -maxdepth 1 -type f -size -1024c -exec ls -l {} \;
           find dl -maxdepth 1 -type f -size -1024c -exec rm -f {} \;
 
+      - name: Save dl cache
+        if: success() && steps.dl_restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          key: ${{ steps.cachekeys.outputs.dl_key }}
+          path: /workdir/openwrt/dl
+
       # ---------------------------------------------------------------
       # tools / 工具链：缓存精确命中时跳过；否则先编出来并立刻存一份 -early
-      #   （后面编译超时或被取消时，至少工具链那 20~40 分钟不白费）
       # ---------------------------------------------------------------
       - name: Build tools & toolchain
         id: toolchain
         if: steps.tc_cache.outputs.cache-hit != 'true'
         run: |
           cd openwrt
-          # toolchain/install 不会自动补源码包：先下 tools/toolchain 源码
           make tools/download toolchain/download -j8 \
             || make tools/download toolchain/download -j1 V=s \
             || { echo "::error::tools/toolchain 源码下载失败"; exit 1; }
@@ -254,20 +228,24 @@ jobs:
             echo "::error::toolchain 编译失败"; exit 1; }
           echo "tools / toolchain 编译完成"
 
-      - name: Save toolchain cache (early)
+      - name: Freeze host stamps (before early save)
         if: >-
-          (!cancelled())
-          && steps.toolchain.outcome == 'success'
+          (!cancelled()) && steps.toolchain.outcome == 'success'
+          && steps.tc_cache.outputs.cache-hit != 'true'
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" freeze /workdir/openwrt
+
+      - name: Save build cache (early)
+        if: >-
+          (!cancelled()) && steps.toolchain.outcome == 'success'
           && steps.tc_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         continue-on-error: true
         with:
-          key: acrh17-2305-tc-v2-${{ steps.cachekeys.outputs.tc_fp }}-early
+          key: ${{ steps.cachekeys.outputs.key }}-early
           path: |
+            /workdir/openwrt/.ccache
             /workdir/openwrt/staging_dir/host*
             /workdir/openwrt/staging_dir/tool*
-            /workdir/openwrt/build_dir/host*
-            /workdir/openwrt/build_dir/toolchain-*
 
       - name: Compile the firmware
         id: compile
@@ -280,25 +258,25 @@ jobs:
           [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV
           echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
 
-      - name: Save dl cache
-        if: success() && steps.dl_restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        continue-on-error: true
-        with:
-          key: ${{ steps.cachekeys.outputs.dl_key }}
-          path: /workdir/openwrt/dl
+      - name: Freeze host stamps (final)
+        if: steps.compile.outcome == 'success'
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" freeze /workdir/openwrt
 
-      - name: Save toolchain & host tools cache
+      - name: Save build cache
         if: success() && steps.tc_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         continue-on-error: true
         with:
-          key: acrh17-2305-tc-v2-${{ steps.cachekeys.outputs.tc_fp }}
+          key: ${{ steps.cachekeys.outputs.key }}
           path: |
+            /workdir/openwrt/.ccache
             /workdir/openwrt/staging_dir/host*
             /workdir/openwrt/staging_dir/tool*
-            /workdir/openwrt/build_dir/host*
-            /workdir/openwrt/build_dir/toolchain-*
+
+      - name: Cache status
+        if: always()
+        continue-on-error: true
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" status /workdir/openwrt
 
       - name: Check space usage
         if: (!cancelled())
@@ -379,3 +357,27 @@ jobs:
           delete_tags: true
         env:
           GITHUB_TOKEN: ${{ secrets.TOKEN }}
+
+  # 构建成功后按前缀轮换：只留本次工具链缓存 + 本周 dl
+  cache-rollover:
+    needs: build
+    if: needs.build.result == 'success' && needs.build.outputs.cache_key != ''
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    concurrency:
+      group: wrt-cache-rollover-${{ github.ref }}-acrh17-2305
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Roll cache generations
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREFIX: ${{ needs.build.outputs.cache_prefix }}
+          KEY: ${{ needs.build.outputs.cache_key }}
+          DL_KEY: ${{ needs.build.outputs.dl_key }}
+        run: bash .github/scripts/openwrt-cache.sh rollover

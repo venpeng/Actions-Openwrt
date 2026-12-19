@@ -3,7 +3,7 @@
 #
 # 定制层在 devices/xg-040g-md/（从 Actions-Ponwrt 的 master 迁移，2026-12-12）：
 #   devices/xg-040g-md/config/    an7581.config（SoC 通用）+ nokia_xg-040g-md-ubi.config + extra-packages.config
-#   devices/xg-040g-md/scripts/    pwrt-cache.sh / patch-*.sh / prepare-*.sh
+#   devices/xg-040g-md/scripts/    patch-*.sh / prepare-*.sh（缓存统一走 .github/scripts/openwrt-cache.sh）
 #   devices/xg-040g-md/files/      rootfs 覆盖文件
 #   devices/xg-040g-md/scripts/diy-part1.sh / diy-part2.sh
 #
@@ -17,6 +17,7 @@ env:
   BUILD_ROOT: /workdir
   # 只做 Nokia XG-040G-MD（AN7581），源码固定上游主线 pbs05/ponwrt
   SOURCE: pbs05/ponwrt
+  CACHE_DEVICE: xg-040g-md-${{ github.event.inputs.prebuilt_host == 'false' && 'source' || 'prebuilt' }}
   REPO_URL: https://github.com/pbs05/ponwrt
   FEEDS_CONF: ''
   DIY_P1_SH: devices/xg-040g-md/scripts/diy-part1.sh
@@ -31,8 +32,6 @@ env:
   HOST_MODE: ${{ github.event.inputs.prebuilt_host == 'false' && 'source' || 'prebuilt' }}
   RUST_PIN_FEED: false
   CACHE_ROOT: /workdir/openwrt
-  CACHE_RELEASE: cache-backup
-  RELEASE_BACKUP: ${{ github.event.inputs.release_backup == 'false' && 'false' || 'true' }}
   TZ: Asia/Shanghai
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   REPO_BRANCH: ${{ github.event.inputs.branch || 'master' }}
@@ -106,14 +105,6 @@ on:
         options:
           - 'false'
           - 'true'
-      release_backup:
-        description: 'Release 备份通道（actions/cache 7 天无访问会回收，Release 不会）'
-        required: false
-        default: 'true'
-        type: choice
-        options:
-          - 'true'
-          - 'false'
       prebuilt_host:
         description: 'Go/Rust/LLVM 用 runner 预编译（false = 全部从源码真实编译，首次 +1.5~2.5 小时）'
         required: false
@@ -146,6 +137,7 @@ jobs:
     outputs:
       cache_prefix: ${{ steps.cache-key.outputs.prefix }}
       cache_key: ${{ steps.cache-key.outputs.key }}
+      dl_key: ${{ steps.cache-key.outputs.dl_key }}
 
     steps:
       - name: Checkout
@@ -237,103 +229,26 @@ jobs:
           # 先建空目录：actions/cache 遇到不存在的 path 会跳过该条目
           mkdir -p .ccache
 
-      # 缓存 key = ponwrt-<源站>-<分支>-<SoC>-<上游提交号>
-      # 机型不进前缀，同一 SoC 共用一份 host/toolchain 缓存。
-      - name: Compute cache key
+      # ---------------------------------------------------------------
+      # 统一缓存（全部机型共用 .github/scripts/openwrt-cache.sh）
+      # ---------------------------------------------------------------
+      - name: Compute cache keys
         id: cache-key
-        run: |
-          S="$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/pwrt-cache.sh"
-          [ -f "$S" ] || { echo "::error::缺 $S"; exit 1; }
-          dos2unix "$S" 2>/dev/null || true
-          chmod +x "$S"
-          bash "$S" key "$CACHE_ROOT"
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" key "$CACHE_ROOT"
 
-          # dl key 统一 slug：SOURCE 带 `/`，写法不一致会让按前缀批量清理漏掉
-          echo "SOURCE_SLUG=$(printf '%s' "${SOURCE:-unknown}" | tr -c 'A-Za-z0-9._-' '-')" >> "$GITHUB_ENV"
-
-      # 恢复构建缓存：restore-keys 用前缀+"-"回退，提交号变了也能命中上一代。
-      # ⚠ 只缓存 host*/tool*，不缓存 target-*（固件包产物每轮都要重来）。
       - name: Restore build cache
         id: cache-restore
         if: env.IGNORE_CACHE != 'true'
         uses: actions/cache/restore@v5
+        continue-on-error: true
         with:
           key: ${{ steps.cache-key.outputs.key }}
-          restore-keys: ${{ steps.cache-key.outputs.prefix }}-
+          restore-keys: |
+            ${{ steps.cache-key.outputs.prefix }}-tc-
           path: |
             ${{ env.CACHE_ROOT }}/.ccache
             ${{ env.CACHE_ROOT }}/staging_dir/host*
             ${{ env.CACHE_ROOT }}/staging_dir/tool*
-
-      # Release 备份通道：actions/cache 7 天无访问即回收，仓库停摆就靠它兜底
-      - name: Restore cache from Release backup
-        id: release-restore
-        if: >-
-          env.IGNORE_CACHE != 'true'
-          && env.RELEASE_BACKUP == 'true'
-          && steps.cache-restore.outputs.cache-matched-key == ''
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cd "$CACHE_ROOT"
-          PREFIX="${{ steps.cache-key.outputs.prefix }}"
-
-          if ! gh release view "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "restored=false" >> "$GITHUB_OUTPUT"
-            echo "Release $CACHE_RELEASE 还不存在（首次运行），走真编译"
-            exit 0
-          fi
-
-          # 该前缀下最新的一份；没有就认命
-          ASSET=$(gh release view "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" \
-                    --json assets -q '.assets[] | "\(.createdAt) \(.name)"' 2>/dev/null \
-                  | grep " ${PREFIX}-" | sort -r | head -1 | awk '{print $2}')
-
-          if [ -z "$ASSET" ]; then
-            echo "restored=false" >> "$GITHUB_OUTPUT"
-            echo "Release 里没有 ${PREFIX}-* 的备份"
-            exit 0
-          fi
-
-          echo "从 Release 取备份: $ASSET"
-          which unzstd >/dev/null 2>&1 || sudo -E apt-get -yqq install zstd >/dev/null 2>&1 || true
-
-          if ! gh release download "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" -p "$ASSET" -D .; then
-            echo "restored=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::下载 $ASSET 失败"
-            exit 0
-          fi
-
-          if bash "$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/pwrt-cache.sh" unpack "$CACHE_ROOT" "./$ASSET"; then
-            rm -f "./$ASSET"
-            echo "restored=true" >> "$GITHUB_OUTPUT"
-            # 资产名去掉 .tzst 等于本次 key，才算「这份缓存就是当前提交编的」
-            echo "restored_key=${ASSET%.tzst}" >> "$GITHUB_OUTPUT"
-            echo "✅ 已从 Release 备份恢复: $ASSET"
-          else
-            rm -f "./$ASSET"
-            echo "restored=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::解压 $ASSET 失败，走真编译"
-          fi
-
-      # 恢复后让 make 认账：刷新非 target 戳 + 写 tmp/.build。
-      # 漏了这步 make 会重编工具链，日志却显示 Cache restored —— 假命中。
-      - name: Prepare restored build cache
-        if: >-
-          env.IGNORE_CACHE != 'true'
-          && (steps.cache-restore.outputs.cache-matched-key != ''
-              || steps.release-restore.outputs.restored == 'true')
-        env:
-          RESTORED_FROM: ${{ steps.cache-restore.outputs.cache-matched-key || format('Release:{0}', steps.release-restore.outputs.restored_key) }}
-          # 精确命中 = 缓存就是这个提交编的；前缀回退 / 旧代都不算，必须重编
-          CACHE_EXACT: ${{ (steps.cache-restore.outputs.cache-hit == 'true' || (steps.release-restore.outputs.restored_key != '' && steps.release-restore.outputs.restored_key == steps.cache-key.outputs.key)) && 'true' || 'false' }}
-        run: |
-          cd "$CACHE_ROOT"
-          echo "来源: $RESTORED_FROM"
-          echo "actions/cache 精确命中: ${{ steps.cache-restore.outputs.cache-hit }}"
-          echo "Release 备份恢复: ${{ steps.release-restore.outputs.restored }} / key=${{ steps.release-restore.outputs.restored_key }}"
-          bash "$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/pwrt-cache.sh" prepare "$CACHE_ROOT"
 
       - name: Restore dl cache
         id: dl-restore
@@ -341,13 +256,16 @@ jobs:
         uses: actions/cache/restore@v5
         continue-on-error: true
         with:
-          path: /workdir/openwrt/dl
-          # 按分支+周号复用同一条目；key 里用 SOURCE_SLUG，别用带 `/` 的 SOURCE
-          key: ponwrt-dl-${{ env.SOURCE_SLUG }}-${{ github.event.inputs.branch || 'master' }}-${{ steps.resolve.outputs.week }}
-          # 第二条是旧格式（SOURCE 原值），只为平滑迁移，下版可删
+          path: ${{ env.CACHE_ROOT }}/dl
+          key: ${{ steps.cache-key.outputs.dl_key }}
           restore-keys: |
-            ponwrt-dl-${{ env.SOURCE_SLUG }}-${{ github.event.inputs.branch || 'master' }}-
-            ponwrt-dl-${{ env.SOURCE }}-${{ github.event.inputs.branch || 'master' }}-
+            ${{ steps.cache-key.outputs.prefix }}-dl-
+
+      - name: Prepare restored build cache
+        if: env.IGNORE_CACHE != 'true' && steps.cache-restore.outputs.cache-matched-key != ''
+        run: |
+          echo "缓存来源: ${{ steps.cache-restore.outputs.cache-matched-key }}"
+          bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" prepare "$CACHE_ROOT"
 
       - name: Update & install feeds
         run: |
@@ -790,8 +708,7 @@ jobs:
       - name: Download toolchain sources
         if: >-
           env.IGNORE_CACHE == 'true'
-          || (steps.cache-restore.outputs.cache-matched-key == ''
-              && steps.release-restore.outputs.restored != 'true')
+          || steps.cache-restore.outputs.cache-matched-key == '' 
         run: |
           cd "$BUILD_ROOT/openwrt"
 
@@ -807,8 +724,8 @@ jobs:
 
           # 清理下载失败残留的小文件，否则解压时报 "does not look like a tar archive"
           echo "--- 清理损坏的下载包 ---"
-          find dl -size -1024c -type f -exec ls -l {} \; 2>/dev/null
-          find dl -size -1024c -type f -exec rm -f {} \; 2>/dev/null
+          find dl -maxdepth 1 -type f -size -1024c -exec ls -l {} \; 2>/dev/null
+          find dl -maxdepth 1 -type f -size -1024c -exec rm -f {} \; 2>/dev/null
 
           echo "dl 目录共 $(ls -1 dl 2>/dev/null | wc -l) 个文件"
           ls -lh dl 2>/dev/null | head -20
@@ -832,8 +749,7 @@ jobs:
         id: toolchain
         if: >-
           env.IGNORE_CACHE == 'true'
-          || (steps.cache-restore.outputs.cache-matched-key == ''
-              && steps.release-restore.outputs.restored != 'true')
+          || steps.cache-restore.outputs.cache-matched-key == '' 
         run: |
           cd "$BUILD_ROOT/openwrt"
 
@@ -855,8 +771,7 @@ jobs:
         if: >-
           env.PREBUILT_HOST != 'true'
           && (env.IGNORE_CACHE == 'true'
-              || (steps.cache-restore.outputs.cache-matched-key == ''
-                  && steps.release-restore.outputs.restored != 'true'))
+              || steps.cache-restore.outputs.cache-matched-key == '')
         timeout-minutes: 200
         run: |
           cd "$BUILD_ROOT/openwrt"
@@ -889,7 +804,7 @@ jobs:
           done
 
           # ★ 立刻冻一次 build_dir 戳：后面还有最长 200 分钟的编译，超时就没戳了
-          bash "$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/pwrt-cache.sh" freeze "$CACHE_ROOT" || true
+          bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" freeze "$CACHE_ROOT" || true
 
       # 工具链一编完就存一次，别等编译结束（超时被 cancel 就白编）。
       # ⚠ key 必须带 -early：一个 key 只能存一次，同 key 会把完整版挡在门外。
@@ -913,21 +828,15 @@ jobs:
         run: |
           HIT='${{ steps.cache-restore.outputs.cache-hit }}'
           MATCHED='${{ steps.cache-restore.outputs.cache-matched-key }}'
-          REL='${{ steps.release-restore.outputs.restored }}'
-          RELKEY='${{ steps.release-restore.outputs.restored_key }}'
           KEY='${{ steps.cache-key.outputs.key }}'
           if [ "${IGNORE_CACHE}" = "true" ]; then
             DECISION="ignore_cache=true，按要求跳过恢复、强制重编"
           elif [ -n "$MATCHED" ] && [ "$HIT" = "true" ]; then
             DECISION="actions/cache 精确命中，工具链一步没编"
           elif [ -n "$MATCHED" ]; then
-            DECISION="actions/cache 前缀回退命中上一代，工具链没编；本次存新一代"
-          elif [ "$REL" = "true" ] && [ "$RELKEY" = "$KEY" ]; then
-            DECISION="从 Release 备份恢复，且就是当前提交那一份 —— tools/toolchain 一步没编；但 host go/rust 与 build_dir 戳本轮仍会产出，结束时会存回去"
-          elif [ "$REL" = "true" ]; then
-            DECISION="从 Release 备份恢复的是旧代，工具链需补编；本次回填快通道"
+            DECISION="actions/cache 前缀回退命中上一代，工具链按需补编；本次存新一代"
           else
-            DECISION="两条通道都没有，冷编译（本次会同时存两处）"
+            DECISION="未命中，冷编译（本轮会写入新缓存）"
           fi
 
           {
@@ -936,12 +845,11 @@ jobs:
             echo "- 决定：${DECISION}"
             echo "- key：\`${{ steps.cache-key.outputs.key }}\`"
             if [ -n "$MATCHED" ]; then echo "- actions/cache 恢复自：\`${MATCHED}\`"; fi
-            if [ "$REL" = "true" ]; then echo "- Release 备份：已恢复（\`${RELKEY}\`）"; fi
             echo "- 编译工具链：$([ "${{ steps.toolchain.outcome }}" = "skipped" ] && echo '否（缓存已给出）' || echo '是')"
           } >> "$GITHUB_STEP_SUMMARY"
 
           echo "key      : ${{ steps.cache-key.outputs.key }}"
-          echo "命中     : ${HIT:-false} / matched=${MATCHED:-none} / release=${REL:-false}"
+          echo "命中     : ${HIT:-false} / matched=${MATCHED:-none}"
           echo "编译工具链: ${{ steps.toolchain.outcome }}"
 
       # ccache 补装（USE_CCACHE=true）。缓存命中时 tools/install 被跳过，
@@ -990,8 +898,8 @@ jobs:
           done
 
           # 清理下载失败残留的小文件
-          find dl -size -1024c -type f -exec ls -l {} \; 2>/dev/null
-          find dl -size -1024c -type f -exec rm -f {} \; 2>/dev/null
+          find dl -maxdepth 1 -type f -size -1024c -exec ls -l {} \; 2>/dev/null
+          find dl -maxdepth 1 -type f -size -1024c -exec rm -f {} \; 2>/dev/null
           echo "dl 目录共 $(ls -1 dl 2>/dev/null | wc -l) 个文件"
 
           if [ "$OK" -ne 1 ]; then
@@ -1013,7 +921,7 @@ jobs:
         uses: actions/cache/save@v5
         continue-on-error: true
         with:
-          key: ponwrt-dl-${{ env.SOURCE_SLUG }}-${{ github.event.inputs.branch || 'master' }}-${{ steps.resolve.outputs.week }}
+          key: ${{ steps.cache-key.outputs.dl_key }}
           path: /workdir/openwrt/dl
 
       # 固件编译。并发按可用内存算（每个 cc1 约 1.5~2G），-j8 在 16G runner 上易 OOM
@@ -1226,7 +1134,7 @@ jobs:
           echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> "$GITHUB_ENV"
 
           # 再冻一次：target 阶段顺带编出的 host 包（python3 等）只有这时才有戳
-          bash "$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/pwrt-cache.sh" freeze "$CACHE_ROOT" || true
+          bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" freeze "$CACHE_ROOT" || true
 
       # 独立成步、条件写 failure()：只在 if 里写 `steps.x.outcome == 'failure'` 会被
       # 隐式加上 success()，编译一失败本步直接 skipped —— 日志、注解、Summary 全丢。
@@ -1344,57 +1252,6 @@ jobs:
             ${{ env.CACHE_ROOT }}/.ccache
             ${{ env.CACHE_ROOT }}/staging_dir/host*
             ${{ env.CACHE_ROOT }}/staging_dir/tool*
-
-      # 同一份内容换个介质存到 Release（缓存 7 天回收，Release 永久）。先传后删
-      - name: Save cache to Release backup
-        if: >-
-          env.RELEASE_BACKUP == 'true'
-          && success()
-          && steps.cache-restore.outputs.cache-hit != 'true'
-          && (steps.compile.outcome == 'success' || steps.toolchain.outcome == 'success')
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cd "$CACHE_ROOT"
-          KEY="${{ steps.cache-key.outputs.key }}"
-          PREFIX="${{ steps.cache-key.outputs.prefix }}"
-          TARBALL="${KEY}.tzst"
-
-          # .ccache 没启用时会是空目录，tar 里只有 staging_dir 两个大件
-          which zstd >/dev/null 2>&1 || sudo -E apt-get -yqq install zstd >/dev/null 2>&1 || true
-
-          if ! bash "$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/pwrt-cache.sh" pack "$CACHE_ROOT" "$CACHE_ROOT/$TARBALL"; then
-            echo "::warning::打包失败，跳过 Release 备份"
-            exit 0
-          fi
-
-          SZ=$(stat -c%s "$TARBALL")
-          if [ "$SZ" -gt 2000000000 ]; then
-            echo "::warning::${SZ} 字节超过 Release 单文件 2 GiB 上限，跳过备份；actions/cache 那条通道仍然有效"
-            rm -f "$TARBALL"; exit 0
-          fi
-
-          if ! gh release view "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" \
-              --title "Build Cache Backup" \
-              --notes "整体构建缓存（staging_dir/host* + tool* + .ccache）的长期备份，由 build-040g-md / warm-cache 自动维护，请勿手动删除。" \
-              --latest=false || true
-          fi
-
-          echo "上传 $TARBALL ($(( SZ / 1048576 )) MB)"
-          gh release upload "$CACHE_RELEASE" "$TARBALL" --repo "$GITHUB_REPOSITORY" --clobber
-
-          # 同前缀的其它代已经没有用了（前缀回退只会取最新那份）
-          gh release view "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" \
-            --json assets -q '.assets[] | "\(.createdAt) \(.name)"' 2>/dev/null \
-            | grep " ${PREFIX}-" | awk '{print $2}' | grep -vx "$TARBALL" \
-            | while read -r old; do
-                echo "删除旧备份: $old"
-                gh release delete-asset "$CACHE_RELEASE" "$old" --repo "$GITHUB_REPOSITORY" -y 2>/dev/null || true
-              done
-
-          rm -f "$TARBALL"
 
       - name: Check space usage
         if: (!cancelled())
@@ -1540,6 +1397,7 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       PREFIX: ${{ needs.build.outputs.cache_prefix }}
       KEY: ${{ needs.build.outputs.cache_key }}
+      DL_KEY: ${{ needs.build.outputs.dl_key }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -1549,6 +1407,6 @@ jobs:
       - name: Roll cache generations
         continue-on-error: true
         run: |
-          S="$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/pwrt-cache.sh"
+          S="$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh"
           dos2unix "$S" 2>/dev/null || true
           bash "$S" rollover

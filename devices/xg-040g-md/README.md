@@ -34,7 +34,6 @@
 | `prebuilt_host` | `true`（默认）/ `false` | `true` 用 runner 的 Go/Rust/LLVM，快 1.5~2.5 小时；`false` 全部从源码编，产物可复现 |
 | `ignore_cache` | `false` / `true` | 跳过缓存恢复强制重编（仍会存新一代） |
 | `upload_release` | `true`（默认）/ `false` | `false` 只留 Artifact |
-| `release_backup` | `true`（默认）/ `false` | 是否把构建缓存另存到 Release 备份（防止 actions/cache 过期回收） |
 | `opt_arm64ce` / `opt_chacha` / `opt_eip93` | 默认 `1` / `1` / `0` | 加密加速，见文末 |
 | `extra_plugins` | `true`（默认）/ `false` | 额外插件。清单在 `config/extra-packages.config`：开=逐条写入，关=逐条写成 `not set` |
 
@@ -45,7 +44,7 @@
 | `build-040g-md.yml` | 手动 | 恢复缓存 → 编译 → 存缓存 → 轮换旧代 |
 | `warm-cache.yml` | 手动 / 每周一 03:17 | 预热。`soc` 和 `prebuilt_host` 都是三选一，两个都选「和」的选项 = 4 个 job 并行 |
 | `cache-keepalive.yml` | 每 3 天 | 逐条真实恢复，避开 `actions/cache` 的 7 天未访问回收 |
-| `cache-clean.yml` | 手动 / 每周一 04:20 | `rollover` 每族留最新一代 / `backup` 只清 Release 备份 / `all` 全删 |
+| `cache-clean.yml` | 手动 / 每周一 04:20 | `rollover` 每族留最新一代 / `prefix` 清指定前缀 / `all` 全删 |
 
 ## 支持的机型
 
@@ -94,7 +93,10 @@
 
 `ADD_FTTR` 及其子开关只在 `h3c_hm2004-du` 下生效；本仓库只做 040g-md，所以这些开关实际都是空转。
 
-## 构建缓存（移植自 VIKINGYFY/OpenWRT-CI）
+## 构建缓存（全仓库统一 .github/scripts/openwrt-cache.sh）
+
+缓存设计与 VIKINGYFY/OpenWRT-CI 保持同一目录契约，实现集中在仓库根
+`.github/scripts/openwrt-cache.sh`，本机型原 `scripts/pwrt-cache.sh` 已删除。
 
 一份缓存 = 三个目录：
 
@@ -104,55 +106,19 @@ staging_dir/tool*      交叉编译器
 .ccache                编译对象缓存
 ```
 
-**tools / toolchain 会不会重编，取决于 `staging_dir` 里的 compile 戳，不取决于缓存里
-有没有 `build_dir`。** `make world` 的 `prepare` 依赖
-`staging_dir/host/stamp/.tools_compile_<flags>` 和 `staging_dir/toolchain-*/stamp/.toolchain_compile`，
-这两个戳存在且比源码树新，`tools/compile` 与 `toolchain/compile` 就整段跳过。
-
-**但 host 包（golang / rust / python3）是另一回事。** 它们有四个戳，被拆在两处：
-`staging_dir/hostpkg/stamp/.<pkg>_installed` 跟着缓存走，而
-`build_dir/host/<pkg>/.built`、`.configured`、`.prepared_<md5>` 不在缓存路径里。
-依赖链是 `installed ← built ← configured ← prepared`，缺了 built 这一层，make 就认为没编过，
-整条链重做。**这就是 source 模式比 prebuilt 慢 20~40 分钟、多写 13~14 GB 的原因**——
-golang 和 rust 每轮都在从源码自举。
-
-所以 source 模式在编译结束时会把这三个戳单独冻一份到
-`staging_dir/host/.builddir-stamps/`（只冻戳，不冻内容：100 来个包 × 3 个空文件，
-压缩后不到 10 KB），下一轮 `prepare` 原样还原，mtime 保持不变。
-**prebuilt 模式不冻**——那里的 go/rust 是指向 runner 的符号链接，换镜像后可能悬空，
-宁可让同一条链重跑一遍自愈（`rust-prebuilt.mk` 已把 Prepare/Configure/Compile 置空，只花几秒）。
-
-**精确命中 = 这份缓存就是当前这个提交编出来的**，两条通道都算：`actions/cache` 的
-`cache-hit=true`，或 Release 资产名去掉 `.tzst` 后与本次 key 完全相同。只有精确命中时
-`prepare` 才保留这两个戳；前缀回退、或 Release 取到的是旧代，都说明源码已变，脚本会删掉
-它们迫使 make 重编（约 26 分钟，ccache 会加速）。当前提交通常在第一次构建时付这 26 分钟，
-之后同提交重跑都是 0 分钟。
-
-> 冻进去的 `build_dir` 戳不会误跳编译：`.prepared` 的文件名里带着包源码目录的内容 MD5
-> （`PKG_FILES_MD5`），上游一改源码戳名就对不上，make 自然重建。target 侧的戳则完全不在
-> 缓存里，所以固件包每轮照常重编。
-
-| 通道 | 介质 | 特点 |
-|---|---|---|
-| ① 快通道 | `actions/cache` | 秒级，但 **7 天无访问即回收** |
-| ② 备份通道 | Release `cache-backup` 资产 | 慢（~1 GB），**永不过期** |
-
-恢复 ①→②，保存时两条都写（② 失败只 warning）。key 规则：
+统一 key：`wrt-xg-040g-md-<prebuilt|source>-<源码>-<分支>`（`prebuilt`/`source` 分开，避免符号链接与真实二进制混用）：
 
 | | key |
 |---|---|
-| 写入 | `ponwrt-<源站>-<分支>-<SoC>-<prebuilt\|source>-<上游提交号>` |
-| 恢复 | 同上前缀 + `-`（**前缀回退**） |
+| 工具链 | `<前缀>-tc-<上游提交号>`（`-early` 为编完工具链的早期快照） |
+| dl | `<前缀>-dl-<ISO 年周号>` |
 
-前缀不含配置、机型、diy 脚本——改这些不会让缓存失效；上游一提交就换一代，靠 `restore-keys` 回退到最近一代。旧代由 `cache-rollover` job 删掉，保证每个前缀只留一份。
-
-**恢复后必须做三件事**（`scripts/pwrt-cache.sh prepare`），少一件就等于白命中：touch 非 target 的 stamp、写 `tmp/.build`、touch 目录本身。
-
-**dl 缓存**（源码包，2~5 GB）单独一条，key 按周滚动 `ponwrt-dl-<源站 slug>-<分支>-<YYYYWW>`（`pbs05/ponwrt` → `pbs05-ponwrt`，与工具链 key 同一套规则）。保存在 `make download` 之后、编译之前——350 分钟一到 job 直接 cancel，放最后用 `always()` 也来不及跑。
-
-**两种 host 模式不共用缓存**：`HOST_MODE` 进前缀。prebuilt 在 `staging_dir` 里留的是指向 runner 的符号链接，source 留的是真二进制，混用会让 make 误判「已安装」并在编译期报一个完全对不上的错。**warm-cache 必须和主流程选同一个模式**，否则预热白跑。
-
-**rust 包的离线限制**：`openwrt-fttr` 的 Makefile 用 `cargo install --locked --frozen`，`--frozen` 禁止联网、只认 `dl/cargo` 里已有的 crate。`scripts/patch-cargo-offline.sh` 把 `--frozen` / `--offline` 摘掉，`--locked` 保留（版本仍锁死）。
+- 恢复用 `restore-keys: <前缀>-tc-` 回退到最近一代；构建成功后 `cache-rollover` job 只留本次工具链缓存 + 本周 dl。
+- 恢复后统一 `prepare`：还原 `build_dir` 的 host 包戳镜像、把非 target stamp 统一推到 `now+6h`、写 `tmp/.build`、自检 host/交叉 gcc。
+- source 模式的 `build_dir` 戳（`.prepared*/.configured/.built`）由 `freeze` 冻进
+  `staging_dir/host/.builddir-stamps/` 随缓存走（只冻空戳不冻内容）；prebuilt 模式不冻（go/rust 是指向 runner 的符号链接）。
+- target 侧的 stamp 不在缓存里，固件包每轮照常重编。
+- 7 天回收靠仓库级 `cache-keepalive.yml` 保活；统一不再使用 Release `cache-backup` 备份通道。
 
 ## 客制化
 

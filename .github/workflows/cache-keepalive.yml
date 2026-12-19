@@ -2,7 +2,8 @@ name: Keep Build Caches Alive
 
 # =============================================================
 # actions/cache 的条目 7 天没人访问就回收。
-#   缓存是目录形态、key = 前缀 + 提交号，所以按前缀把最新一代真恢复一次
+#   缓存是目录形态、key = wrt-<机型>-<源码>-<分支>-tc-<提交号>，
+#   按前缀把每个家族最新一代真恢复一次
 #   就算访问过（顺带验证了它在不在、能不能解开）。
 # ⚠ 不做 lookup-only：实测既不能可靠命中，也不一定刷新 lastAccessedAt。
 # ⚠ 也不用前缀回退去猜：先列出实际存在的 key，再逐个按精确 key 恢复 ——
@@ -45,25 +46,20 @@ jobs:
           gh cache list -R "$GITHUB_REPOSITORY" --limit 200 \
             --json key,createdAt,sizeInBytes > all.json
 
-          echo "===== 全部 zwrt-* 缓存 ====="
-          jq -r '.[] | select(.key | startswith("zwrt-"))
+          echo "===== 全部 wrt-* 缓存 ====="
+          jq -r '.[] | select(.key | startswith("wrt-"))
                  | "\(.createdAt)\t\(.sizeInBytes/1048576|floor)MB\t\(.key)"' all.json \
             | sort -r
 
-          # 「同族」判定：先剥 -early（工具链刚编完的早期版），再剥末尾 40 位
-          # 提交号，最后剥 dl 的 6 位周号。每族只取一条去恢复 —— 把每条历史
-          # dl（2~5 GB）都下下来纯属浪费，它们互为超集。
-          # 同族里优先取「不带 -early 的正式 key」：它才是完整版（含 hostpkg）。
+          # 统一 key 家族：剥掉 -tc-<40hex>(-early) / -dl-<6位周号>
+          # 每个家族只取一条恢复（优先完整工具链 key，不取 -early），刷新访问时间
           KEYS=$(jq -r '
-            [ .[] | select(.key | startswith("zwrt-")) ]
+            [ .[] | select(.key | startswith("wrt-")) ]
             | group_by(.key
-                | sub("-early$"; "")
-                | sub("-[0-9a-f]{40}$"; "")
-                | sub("-[0-9]{6}$"; ""))
+                | sub("-(tc-[0-9a-f]{40}(-early)?|dl-[0-9]{4,6})$"; ""))
             | map(
                 (sort_by(.createdAt) | reverse) as $g
-                | (($g | map(select(.key | endswith("-early") | not)) | first)
-                   // $g[0]) | .key
+                | (([ $g[] | select(.key | test("-tc-[0-9a-f]{40}$")) ] | .[0].key) // $g[0].key)
               )
             | .[]' all.json)
 
@@ -71,8 +67,7 @@ jobs:
           echo "count=$COUNT" >> "$GITHUB_OUTPUT"
 
           if [ "$COUNT" -eq 0 ]; then
-            echo "::warning::没有 zwrt-* 缓存（还没建过，或已被全部清理）"
-            # ⚠ 矩阵不能是空数组，给一个占位值，真正干活的 job 由 count 跳过
+            echo "::warning::没有 wrt-* 缓存（还没建过，或已被全部清理）"
             echo 'keys=["__none__"]' >> "$GITHUB_OUTPUT"
             exit 0
           fi

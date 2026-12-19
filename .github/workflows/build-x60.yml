@@ -19,7 +19,7 @@
 #   devices/x60/<源码>/scripts/*.sh              该源码专用的生成/校验/缓存脚本
 #   机型 → 由 devices/x60/<源码>/scripts/gen-config.sh 在 defconfig 前追加设备符号
 #
-# 缓存 key：mt7986-<源码>-<分支>-tc-<提交号>   （机型不进 key，两台机器共用一份）
+# 缓存 key：wrt-x60-<源码>-<分支>-tc-<提交号>（统一 .github/scripts/openwrt-cache.sh）
 # 缓存清理：cache-rollover 每个前缀只留当前这一代
 # =============================================================
 
@@ -90,6 +90,7 @@ permissions:
 
 env:
   BUILD_ROOT: /workdir
+  CACHE_DEVICE: x60
   TZ: Asia/Shanghai
 
 jobs:
@@ -275,12 +276,9 @@ jobs:
       # ---------------------------------------------------------------
       # 缓存 key（恢复之前算完，配置怎么改都不影响 key）
       # ---------------------------------------------------------------
-      - name: Compute cache key
+      - name: Compute cache keys
         id: cache-key
-        env:
-          SOURCE_SLUG: ${{ steps.resolve.outputs.source_slug }}
-          BRANCH_SLUG: ${{ steps.resolve.outputs.branch_slug }}
-        run: bash "$GITHUB_WORKSPACE/devices/x60/$SOURCE/scripts/cache.sh" key "$BUILD_ROOT/openwrt"
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" key "$BUILD_ROOT/openwrt"
 
       # ---------------------------------------------------------------
       # 恢复工具链缓存
@@ -290,18 +288,19 @@ jobs:
       - name: Restore toolchain cache
         id: tc-restore
         if: steps.resolve.outputs.cache == 'enable'
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@v5
         with:
           key: ${{ steps.cache-key.outputs.tc_key }}
           restore-keys: ${{ steps.cache-key.outputs.prefix }}-tc-
           path: |
+            /workdir/openwrt/.ccache
             /workdir/openwrt/staging_dir/host*
             /workdir/openwrt/staging_dir/tool*
 
       - name: Prepare restored cache
         id: tc-prepare
         if: steps.resolve.outputs.cache == 'enable' && steps.tc-restore.outputs.cache-matched-key != ''
-        run: bash "$GITHUB_WORKSPACE/devices/x60/$SOURCE/scripts/cache.sh" prepare "$BUILD_ROOT/openwrt"
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" prepare "$BUILD_ROOT/openwrt"
 
       # ---------------------------------------------------------------
       # feeds + 自定义钩子
@@ -372,7 +371,7 @@ jobs:
           && steps.toolchain.outcome == 'success'
           && steps.tc-restore.outputs.cache-hit != 'true'
         continue-on-error: true
-        run: bash "$GITHUB_WORKSPACE/devices/x60/$SOURCE/scripts/cache.sh" freeze "$BUILD_ROOT/openwrt"
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" freeze "$BUILD_ROOT/openwrt"
 
       - name: Save toolchain cache (early)
         if: >-
@@ -381,10 +380,11 @@ jobs:
           && steps.toolchain.outcome == 'success'
           && steps.tc-restore.outputs.cache-hit != 'true'
         continue-on-error: true
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@v5
         with:
           key: ${{ steps.cache-key.outputs.tc_key }}-early
           path: |
+            /workdir/openwrt/.ccache
             /workdir/openwrt/staging_dir/host*
             /workdir/openwrt/staging_dir/tool*
 
@@ -394,7 +394,7 @@ jobs:
       - name: Restore dl cache
         id: dl-restore
         if: steps.resolve.outputs.cache == 'enable' && steps.resolve.outputs.scope == 'firmware'
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@v5
         continue-on-error: true
         with:
           key: ${{ steps.cache-key.outputs.dl_key }}
@@ -415,8 +415,9 @@ jobs:
           done
 
           # 清掉下载失败留下的小文件，否则解压时报 "does not look like a tar archive"
-          find dl -size -1024c -type f -exec ls -l {} \; 2>/dev/null || true
-          find dl -size -1024c -type f -delete 2>/dev/null || true
+          # 只清理 dl 顶层小文件，不要递归误删 go-mod-cache
+          find dl -maxdepth 1 -type f -size -1024c -exec ls -l {} \; 2>/dev/null || true
+          find dl -maxdepth 1 -type f -size -1024c -delete 2>/dev/null || true
           echo "dl 共 $(ls -1 dl 2>/dev/null | wc -l) 个文件 / $(du -sh dl 2>/dev/null | cut -f1)"
 
           if [ "$OK" -ne 1 ]; then
@@ -434,7 +435,7 @@ jobs:
           && steps.dl-restore.outputs.cache-hit != 'true'
           && steps.download.outcome == 'success'
         continue-on-error: true
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@v5
         with:
           key: ${{ steps.cache-key.outputs.dl_key }}
           path: /workdir/openwrt/dl
@@ -524,7 +525,7 @@ jobs:
       - name: Freeze build_dir stamps (after compile)
         if: (!cancelled()) && steps.resolve.outputs.cache == 'enable'
         continue-on-error: true
-        run: bash "$GITHUB_WORKSPACE/devices/x60/$SOURCE/scripts/cache.sh" freeze "$BUILD_ROOT/openwrt"
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" freeze "$BUILD_ROOT/openwrt"
 
       - name: Save toolchain cache
         if: >-
@@ -532,10 +533,11 @@ jobs:
           && steps.resolve.outputs.cache == 'enable'
           && steps.tc-restore.outputs.cache-hit != 'true'
         continue-on-error: true
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@v5
         with:
           key: ${{ steps.cache-key.outputs.tc_key }}
           path: |
+            /workdir/openwrt/.ccache
             /workdir/openwrt/staging_dir/host*
             /workdir/openwrt/staging_dir/tool*
 
@@ -543,7 +545,7 @@ jobs:
         if: always()
         continue-on-error: true
         run: |
-          bash "$GITHUB_WORKSPACE/devices/x60/$SOURCE/scripts/cache.sh" status "$BUILD_ROOT/openwrt" || true
+          bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" status "$BUILD_ROOT/openwrt" || true
           {
             echo ""
             echo "### 缓存"
@@ -652,6 +654,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           PREFIX: ${{ needs.build.outputs.prefix }}
-          TC_KEY: ${{ needs.build.outputs.tc_key }}
+          KEY: ${{ needs.build.outputs.tc_key }}
           DL_KEY: ${{ needs.build.outputs.dl_key }}
-        run: bash "$GITHUB_WORKSPACE/devices/x60/${{ needs.build.outputs.source }}/scripts/cache.sh" rollover
+        run: bash .github/scripts/openwrt-cache.sh rollover

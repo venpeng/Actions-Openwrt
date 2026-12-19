@@ -66,10 +66,13 @@ LAN 地址、主机名、主题（上游默认 argon）与固件版本信息保�
 
 ## 缓存
 
-- 工具链缓存：`toolchain-v3-<指纹>`，缓存 `staging_dir/host`、`staging_dir/toolchain-*`、
-  `build_dir/toolchain-*`、`build_dir/host`；命中后把戳记推到未来 6 小时避免重编。
-- 下载缓存：`dl-<生效配置哈希>`，只对 `.config` 非注释行排序哈希，减少 feeds 增删导致的失效。
-- 指纹由 `devices/pt1500-h01/scripts/toolchain-fingerprint.sh` 统一计算。
+全部机型统一使用仓库根 `.github/scripts/openwrt-cache.sh`（key = `wrt-pt1500-h01-<源码>-<分支>`）：
+
+- 工具链：`<前缀>-tc-<上游完整提交号>`（`-early` 为工具链编完的早期快照）；`restore-keys: <前缀>-tc-`
+- 下载：`<前缀>-dl-<ISO 年周号>`，同周共享
+- 路径：`staging_dir/host*` + `staging_dir/tool*` + `.ccache`；`build_dir` 不进缓存，host 包戳由 `freeze/thaw` 存到 `staging_dir/host/.builddir-stamps`
+- 工具链 Builder workflow 与固件构建共用同一份脚本与 key，能直接命中
+- 构建成功后 `cache-rollover` 只留本次工具链缓存 + 本周 dl
 
 ## 目录结构
 
@@ -82,8 +85,7 @@ devices/pt1500-h01/
 ├── scripts/
 │   ├── diy-part1.sh                          # feeds update 前：conntrack 修正 + homeproxy 兼容克隆
 │   ├── diy-part2.sh                          # 配置加载后：时区 + IPTV 列表校验
-│   ├── build-env/action.yml                  # 宿主编译环境准备（Rust / clang / lld / 时区 / /workdir）
-│   └── toolchain-fingerprint.sh              # 工具链指纹算法
+│   └── build-env/action.yml                  # 宿主编译环境准备（Rust / clang / lld / 时区 / /workdir）
 ├── files/www/iptv.m3u8                       # 默认 IPTV 列表
 └── README.md
 ```

@@ -55,6 +55,7 @@ env:
   # 固定单机型 PT1500-H01
   SOC: rtl9617c
   PROFILE: youhua_pt1500_h01_2p5g
+  CACHE_DEVICE: pt1500-h01
 
   UPLOAD_BIN_DIR: false
   UPLOAD_FIRMWARE: true
@@ -76,6 +77,10 @@ jobs:
     # rtl9617c-immortalwrt 走 ImmortalWrt 主线（内核 6.18），用 24.04 而非模板默认的 22.04：
     # 22.04 的 gcc-11 / python3.10 编 6.18 内核与新版 host 工具时会踩坑
     runs-on: ubuntu-24.04
+    outputs:
+      cache_prefix: ${{ steps.cachekeys.outputs.prefix }}
+      cache_key: ${{ steps.cachekeys.outputs.key }}
+      dl_key: ${{ steps.cachekeys.outputs.dl_key }}
 
     steps:
     - name: Checkout
@@ -412,142 +417,52 @@ jobs:
         echo "✅ 关键包校验通过:$OK"
 
     # =========================================================
-    # 工具链缓存
-    #
-    # OpenWrt 的工具链只取决于「GCC 版本 + libc + binutils + toolchain/ 目录内容」，
-    # 与机型（TARGET_DEVICE）无关：an7581 和 an7583 用的是同一套
-    # aarch64_cortex-a53 / musl / gcc-14.4.0 工具链。实测两个 config 的
-    # CONFIG_GCC_VERSION / BINUTILS_VERSION / LIBC / TARGET_SUFFIX 完全一致。
-    #
-    # 所以 key 用「工具链指纹」而不是 run_id：
-    #   指纹不变 → 直接命中缓存 → 跳过工具链和 tools 的编译（省 20~40 分钟）
-    #   指纹变了 → 落空 → 正常编译，编完把新的存回去
-    #
-    # 缓存内容 = 三块（缺一不可）：
-    #   staging_dir/host                         tools/ 的 stamp 在这里
-    #   staging_dir/toolchain-*                 工具链本体 + .gcc_final_installed 戳
-    #   build_dir/toolchain-*                   工具链中间产物
-    # stamp 跟着缓存一起回来，make 就认为工具链已完成，不会重编。
+    # 统一缓存（全部机型共用 .github/scripts/openwrt-cache.sh）
+    #   key = wrt-pt1500-h01-<源码>-<分支>-tc-<上游提交号>
+    #   dl  = 同前缀 -dl-<年周号>
+    #   缓存 staging_dir/host* + staging_dir/tool* + .ccache
     # =========================================================
 
-    - name: 计算工具链指纹
-      id: tc
-      run: |
-        # 必须用共用脚本 —— Toolchain Builder 也用同一份，
-        # 两边算法一旦分叉，cache key 就对不上，工具链永远命中不了。
-        bash "$GITHUB_WORKSPACE/devices/pt1500-h01/scripts/toolchain-fingerprint.sh" /workdir/openwrt
+    # ---------------------------------------------------------------
+    # 统一缓存（与所有机型共用 .github/scripts/openwrt-cache.sh）
+    # ---------------------------------------------------------------
+    - name: Compute cache keys
+      id: cachekeys
+      run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" key /workdir/openwrt
 
-    - name: 恢复工具链缓存
+    - name: Restore build cache
       id: tc_cache
       if: env.REUSE_TOOLCHAIN == 'true'
-      # v5 = Node 24 运行时。v4 跑在 Node 20 上，而 Node 20 已被 GitHub 弃用，
-      # 会被强制降级到 24 执行并每步打警告。本仓库统一钉 v5，不写 @main
-      # （main 已迁到 v6 的 ESM 实现，引用会漂移、不可复现）。
       uses: actions/cache/restore@v5
+      continue-on-error: true
       with:
-        # 四块一起存：
-        #   staging_dir/host      ← tools 装出来的宿主工具（ccache/gcc 包装等）
-        #   staging_dir/toolchain-* ← 交叉工具链产物 + stamp
-        #   build_dir/toolchain-*  ← 工具链编译目录（含 .built 戳记）
-        #   build_dir/host         ← tools 编译目录（含 .built 戳记）★ v2 新增
-        #
-        # 为什么必须带 build_dir/host：tools 的「已编译」判定只看
-        # build_dir/host/<pkg>/.built。只恢复 staging_dir/host 而没有戳记，
-        # make 会把 30 多个 tools 全部重编（实测 19.9 分钟），
-        # 编完刷新 staging_dir/host/stamp/.tools_compile_* →
-        # 而 toolchain/compile 依赖 $(tools/stamp-compile) → 工具链被判为要重编
-        # （实测又 26.2 分钟）。也就是说少了 build_dir/host，
-        # 「工具链缓存命中」其实是假的，白烧 46 分钟。
-        path: |
-          /workdir/openwrt/staging_dir/host
-          /workdir/openwrt/staging_dir/toolchain-*
-          /workdir/openwrt/build_dir/toolchain-*
-          /workdir/openwrt/build_dir/host
-        key: toolchain-v3-${{ steps.tc.outputs.fingerprint }}
-        # 兜底顺序 v2 → v1：
-        #   v2 = 内容齐（含 build_dir/host），但戳记只推到「现在」→ 命中后仍会重编
-        #   v1 = 只有 staging_dir，连 build_dir/host 都没有
-        # v3 与 v2 的内容完全一样，唯一区别是编译前会把戳记推到未来，
-        # 所以「前缀命中 v2」这一次不会重编，编完直接存成 v3；
-        # 之后三个分支都精确命中 v3，不再有任何前缀命中。
+        key: ${{ steps.cachekeys.outputs.key }}
         restore-keys: |
-          toolchain-v2-${{ steps.tc.outputs.fingerprint }}
-          toolchain-${{ steps.tc.outputs.fingerprint }}
+          ${{ steps.cachekeys.outputs.prefix }}-tc-
+        path: |
+          /workdir/openwrt/.ccache
+          /workdir/openwrt/staging_dir/host*
+          /workdir/openwrt/staging_dir/tool*
 
-    - name: 修正缓存恢复出来的时间戳
-      # 源码是本次刚 clone 的（mtime = 现在），而缓存里的戳记 mtime 是几天前。
-      # make 按「prereq 比 target 新就重编」判断，于是会认为源码更新过 → 全部重编。
-      #
-      # 分两批 touch：
-      #   第 1 批 普通文件（源码/对象文件）      → 现在
-      #   第 2 批 戳记（stamp/、.built、.prepared…）→ 未来（now + 6h）
-      #
-      # ★ 第 2 批必须推到「未来」，不是「现在」。原因：
-      #
-      #     tools/Makefile:
-      #       $(STAGING_DIR)/.prepared: $(TMP_DIR)/.build
-      #     toolchain/Makefile:
-      #       $(curdir)//compile = $(STAGING_DIR)/.prepared $(TOOLCHAIN_DIR)/info.mk $(tools/stamp-compile)
-      #
-      #   tmp/ 不在缓存里，每次 make 都新建，tmp/.build 的 mtime = 本次构建开始时刻，
-      #   永远比 touch 到「现在」的 .prepared 新 → .prepared 规则重跑 →
-      #   $(curdir)//compile 的 prereq 变新 → 判定工具链要重编（实测 26.4 分钟）。
-      #   2026-11-10 run 42821007026 就是这样：日志里「Cache hit 1148MB」之后
-      #   照样跑了 toolchain/gcc/initial + final 共 22 分钟。
-      #
-      #   把 .prepared 推到 now+6h 之后，它永远比 tmp/.build 新，这条链就断了。
-      #   6 小时是安全余量：实测整条构建最长 3h12m（run 42821007026）。
-      #
-      # ★ 第 2 批必须用同一个**绝对**时间，不能分几次 `touch -d now+X`。
-      #   否则 .prepared 可能比 .gcc_final_installed 晚几微秒 → 又触发重编。
-      #   make 只在 prereq **严格更新** 时才重编，时间完全相同是安全的。
-      #
-      # 用 cache-matched-key 而不是 cache-hit：restore-keys 前缀命中时
-      # cache-hit 是 'false'，但确实恢复了东西，也需要 touch。
+    - name: Restore dl cache
+      id: dl_restore
+      uses: actions/cache/restore@v5
+      continue-on-error: true
+      with:
+        key: ${{ steps.cachekeys.outputs.dl_key }}
+        restore-keys: |
+          ${{ steps.cachekeys.outputs.prefix }}-dl-
+        path: /workdir/openwrt/dl
+
+    - name: Prepare restored cache
       if: env.REUSE_TOOLCHAIN == 'true' && steps.tc_cache.outputs.cache-matched-key != ''
       run: |
-        cd /workdir/openwrt
-        DIRS="staging_dir/host build_dir/host"
-        for d in staging_dir/toolchain-* build_dir/toolchain-*; do [ -d "$d" ] && DIRS="$DIRS $d"; done
-
-        FUT=$(date -d 'now + 6 hours' '+%Y-%m-%d %H:%M:%S')
-        echo "戳记统一推到: ${FUT}"
-
-        echo "--- touch 前 ---"
-        ls -ld --time-style=+%F_%T staging_dir/host/stamp/.tools_compile_* 2>/dev/null | head -3 || true
-
-        # 第 1 批：非戳记文件 → 现在
-        find $DIRS -type f \
-          ! -path '*/stamp/*' ! -name '.built*' ! -name '.configured*' \
-          ! -name '.prepared*' ! -name '.installed*' \
-          -exec touch -h {} + 2>/dev/null || true
-
-        # 第 2 批：戳记 → 未来同一个时刻
-        find $DIRS \( -path '*/stamp/*' -o -name '.built*' -o -name '.configured*' \
-             -o -name '.prepared*' -o -name '.installed*' \) \
-          -exec touch -h -d "$FUT" {} + 2>/dev/null || true
-
-        # staging_dir/.prepared 不在 DIRS 里（DIRS 只有 staging_dir/host/*），单独补。
-        # 它正是 tools/Makefile 里 $(STAGING_DIR)/.prepared: $(TMP_DIR)/.build 的目标。
-        for f in staging_dir/.prepared staging_dir/host/.prepared; do
-          if [ -e "$f" ]; then
-            touch -h -d "$FUT" "$f"
-            echo "✅ 已推到未来: $f"
-          else
-            echo "::warning::$f 不存在（tools 大概没编完过，tools 阶段会重跑）"
-          fi
-        done
-
-        echo "--- touch 后 ---"
-        ls -ld --time-style=+%F_%T staging_dir/host/stamp/.tools_compile_* 2>/dev/null | head -3 || true
-        ls -ld --time-style=+%F_%T staging_dir/.prepared 2>/dev/null || true
-        echo "✅ tools 戳记: $(ls staging_dir/host/stamp/.tools_compile_* 2>/dev/null | wc -l) 个"
-        echo "✅ host 编译戳记: $(find build_dir/host -name '.built' 2>/dev/null | wc -l) 个"
-        echo "✅ 工具链完成戳: $(ls staging_dir/toolchain-*/stamp/.gcc_final_installed 2>/dev/null | wc -l) 个"
+        echo "缓存来源: ${{ steps.tc_cache.outputs.cache-matched-key }}"
+        bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" prepare /workdir/openwrt
 
     - name: 工具链复用结果
       run: |
-        KEY="toolchain-v3-${{ steps.tc.outputs.fingerprint }}"
+        KEY="${{ steps.cachekeys.outputs.key }}"
         MATCHED="${{ steps.tc_cache.outputs.cache-matched-key }}"
         HIT="${{ steps.tc_cache.outputs.cache-hit }}"
         TOOLS_STAMP=$(ls /workdir/openwrt/staging_dir/host/stamp/.tools_compile_* 2>/dev/null | wc -l)
@@ -563,75 +478,22 @@ jobs:
           echo "::notice::工具链缓存精确命中（$KEY），tools 和工具链都跳过"
           STATE="精确命中，tools + 工具链均跳过"
         else
-          # restore-keys 兜底到旧版缓存：工具链在，但 tools 的 build_dir 可能缺
-          echo "::notice::工具链缓存前缀命中（$MATCHED），非当前版本"
+          echo "::notice::工具链缓存前缀命中（$MATCHED），本次会校验并按需补编"
           STATE="前缀命中 \`$MATCHED\`"
         fi
 
         if [ "$TOOLS_STAMP" -gt 0 ]; then
-          echo "✅ tools 完成戳 $TOOLS_STAMP 个 → tools 阶段会被跳过"
+          echo "✅ tools 完成戳 $TOOLS_STAMP 个"
         else
-          echo "::warning::没有 tools 完成戳，本次会重编全部 tools（约 20 分钟）"
+          echo "::warning::没有 tools 完成戳，本次会重编全部 tools"
         fi
-        ls /workdir/openwrt/staging_dir/toolchain-*/stamp/.gcc_final_installed 2>/dev/null \
-          && echo "✅ 工具链完成戳已恢复" \
-          || echo "::warning::没找到 .gcc_final_installed，工具链可能会重编"
-
         {
           echo "### 工具链"
           echo ""
-          echo "- 指纹：\`${{ steps.tc.outputs.fingerprint }}\`"
+          echo "- key：\`$KEY\`"
           echo "- 状态：$STATE"
           echo "- tools 完成戳：${TOOLS_STAMP} 个"
         } >> "$GITHUB_STEP_SUMMARY"
-
-    - name: 计算下载缓存 key
-      id: dlkey
-      run: |
-        # 不用 ${{ hashFiles('openwrt/.config') }}：源码在 /workdir，
-        # workspace 里只有一个符号链接，hashFiles 走软链不可靠，可能返回空串
-        # → key 退化成 "dl-"，所有配置共用一个缓存。
-        #
-        # ⚠ 也不能直接 md5sum 整个 .config。
-        #   make defconfig 会给 feeds 里每个包都写一行
-        #   「# CONFIG_PACKAGE_xxx is not set」，而 feeds 每天从上游拉新、包会增删，
-        #   这一行也跟着增删 → 哈希漂移 → key 每次构建都不一样。
-        #   实测 2026-11-11：同一份 config/*.config、只改了 workflow，
-        #   包数 2084 → 2082，key 连续三次全变，dl 缓存命中率归零，
-        #   每次都白下 4~5 分钟，还把 10 GB 配额堆满。
-        #   只取「真正生效的设置」（非注释、非空行）即可：上游增删包不影响 key，
-        #   只有自己加减包或改目标平台时才换 key。
-        # ⚠ sort 必须锁 LC_ALL=C。
-        #   C 和 C.UTF-8 排出来一样（都是字节序），但 en_US.UTF-8 会按字典序
-        #   忽略 `"` `-` `_` 等符号，同一份 config 排出来顺序不同、md5 天差地别
-        #   （本地实测 bf68a0ad vs 48e35439）。runner 镜像哪天把默认 LANG 从
-        #   C.UTF-8 改成 en_US.UTF-8，所有分支的 key 会集体漂移一次、全量重下。
-        #   锁 C 不会改变现有效果（C.UTF-8 算出的值相同），只是把这一风险焊死。
-        H=$(LC_ALL=C grep -vE '^[[:space:]]*#|^[[:space:]]*$' /workdir/openwrt/.config \
-            | LC_ALL=C sort | md5sum | cut -c1-16)
-        echo "hash=$H" >> "$GITHUB_OUTPUT"
-        echo "下载缓存 key: dl-$H"
-
-    - name: 缓存下载目录
-      uses: actions/cache@v5
-      with:
-        # dl/ 里全是上游的源码 tar 包。命中时省下 make download 的 2~4 分钟
-        # （实测 2.1 / 4.3 分钟），网络差的时候更值。
-        #
-        # key 用「生效设置」的哈希：
-        #   · 上游 feeds 增删包（只影响注释行）不会让它变 → 命中率稳定
-        #   · 自己加减包 / 换目标 → key 变，重新下载并重建缓存
-        #   · 不会像「每次 run_id」那样把缓存堆爆（10 GB 限额）
-        # 用 actions/cache@v5（单步）而不是 restore/save 分离：
-        # miss 时它自己会在 job 结束时存，hit 时不动，不需要额外步骤。
-        path: /workdir/openwrt/dl
-        key: dl-${{ steps.dlkey.outputs.hash }}
-        # 换算法后旧 key（dl-<整个 .config 的 md5>）算出来对不上。
-        # 前缀 dl- 兜底能捞到同分支最近一条旧缓存：作用域只有「当前分支 + 默认分支」，
-        # 捞到的必然是同一套配置的 dl，最多差几个包，make download 会补齐。
-        # 所以换算法不用先删缓存：第一次命中旧 key，编完自动存成新 key。
-        restore-keys: |
-          dl-
 
     - name: Download package
       id: package
@@ -647,6 +509,48 @@ jobs:
         #   run 42932016902 正是这么挂的：dl 缓存命中 → 恢复出完整 go-mod-cache
         #   → 这一步把它删残 → sing-box 1.14.3 编译失败。
         find dl -maxdepth 1 -type f -size -1024c -printf '%s\t%p\n' -exec rm -f {} + || true
+
+    - name: Save dl cache
+      if: success() && steps.dl_restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      continue-on-error: true
+      with:
+        key: ${{ steps.cachekeys.outputs.dl_key }}
+        path: /workdir/openwrt/dl
+
+    - name: Build tools & toolchain
+      id: toolchain
+      if: env.REUSE_TOOLCHAIN != 'true' || steps.tc_cache.outputs.cache-hit != 'true'
+      run: |
+        cd openwrt
+        make tools/download toolchain/download -j8 \
+          || make tools/download toolchain/download -j1 V=s \
+          || { echo "::error::tools/toolchain 源码下载失败"; exit 1; }
+        make tools/install -j"$(nproc)" || make tools/install -j1 V=s || {
+          echo "::error::tools 编译失败"; exit 1; }
+        make toolchain/install -j"$(nproc)" || make toolchain/install -j1 V=s || {
+          echo "::error::toolchain 编译失败"; exit 1; }
+
+    - name: Freeze host stamps (before early save)
+      if: >-
+        (!cancelled()) && env.REUSE_TOOLCHAIN == 'true'
+        && steps.tc_cache.outputs.cache-hit != 'true'
+        && steps.toolchain.outcome == 'success'
+      run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" freeze /workdir/openwrt
+
+    - name: Save build cache (early)
+      if: >-
+        (!cancelled()) && env.REUSE_TOOLCHAIN == 'true'
+        && steps.tc_cache.outputs.cache-hit != 'true'
+        && steps.toolchain.outcome == 'success'
+      uses: actions/cache/save@v5
+      continue-on-error: true
+      with:
+        key: ${{ steps.cachekeys.outputs.key }}-early
+        path: |
+          /workdir/openwrt/.ccache
+          /workdir/openwrt/staging_dir/host*
+          /workdir/openwrt/staging_dir/tool*
 
     - name: Compile the firmware
       id: compile
@@ -667,35 +571,27 @@ jobs:
         echo "DEVICE_NAME=_${DN}" >> "$GITHUB_ENV"
         echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> "$GITHUB_ENV"
 
-    - name: Save toolchain cache
-      # 保存条件 = 「key 没有精确存在」（cache-hit != 'true'）。
-      #
-      # ★ 这一条同时覆盖了「前缀命中也要回写」，这正是 v3 迁移能落地的关键：
-      #   restore-keys 兜底到 v2/v1 时 cache-hit 是 'false' —— 虽然恢复了东西，
-      #   但那是旧版内容（戳记只推到「现在」，命中后仍会重编）。
-      #   本次编完必须存一份 v3，之后三个分支才能精确命中。
-      #   反过来说，v3 已精确存在时再存毫无意义（同 key 不可覆盖），
-      #   真要强制重建就升 v4，或者用 Toolchain Builder 的 force_rebuild。
-      #
-      # ⚠ 必须再要求「指纹非空」。
-      #   前面的「强制目标平台与机型」一旦失败，后面的「计算工具链指纹」就是
-      #   skipped，steps.tc.outputs.fingerprint 取不到值 → 展开成空串，
-      #   而这里用的是 always()，于是会存出一个 key 为 `toolchain-` 的空缓存
-      #   （实测 12880 字节、只有目录骨架），把分支的缓存命名空间污染掉。
+    - name: Freeze host stamps (final)
+      if: steps.compile.outcome == 'success'
+      run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" freeze /workdir/openwrt
+
+    - name: Save build cache
       if: >-
-        always() && env.REUSE_TOOLCHAIN == 'true'
-        && steps.tc.outcome == 'success'
-        && steps.tc.outputs.fingerprint != ''
+        success() && env.REUSE_TOOLCHAIN == 'true'
         && steps.tc_cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v5
+      continue-on-error: true
       with:
-        # 与 restore 的 path / key 必须逐项一致（含 build_dir/host）
+        key: ${{ steps.cachekeys.outputs.key }}
         path: |
-          /workdir/openwrt/staging_dir/host
-          /workdir/openwrt/staging_dir/toolchain-*
-          /workdir/openwrt/build_dir/toolchain-*
-          /workdir/openwrt/build_dir/host
-        key: toolchain-v3-${{ steps.tc.outputs.fingerprint }}
+          /workdir/openwrt/.ccache
+          /workdir/openwrt/staging_dir/host*
+          /workdir/openwrt/staging_dir/tool*
+
+    - name: Cache status
+      if: always()
+      continue-on-error: true
+      run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" status /workdir/openwrt
 
     - name: Check space usage
       if: (!cancelled())
@@ -794,3 +690,27 @@ jobs:
           echo "删除旧 release: $tag"
           gh release delete "$tag" --yes --cleanup-tag || echo "警告：$tag 删除失败，跳过"
         done < /tmp/old-tags.txt
+
+  # 构建成功后按前缀轮换：只留本次工具链缓存 + 本周 dl
+  cache-rollover:
+    needs: build
+    if: needs.build.result == 'success' && needs.build.outputs.cache_key != ''
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    concurrency:
+      group: wrt-cache-rollover-${{ github.ref }}-pt1500-h01
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Roll cache generations
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREFIX: ${{ needs.build.outputs.cache_prefix }}
+          KEY: ${{ needs.build.outputs.cache_key }}
+          DL_KEY: ${{ needs.build.outputs.dl_key }}
+        run: bash .github/scripts/openwrt-cache.sh rollover

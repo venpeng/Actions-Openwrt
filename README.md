@@ -60,25 +60,25 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 └── devices/                          每个机型一个目录；同机型多源码/多版本时在机型下再分变体子目录
     │                                    变体目录内统一结构：config/ + patches/ + scripts/ (+ 可选 files/) + README.md + 附加插件选择.txt
     ├── x60/                            锐捷 X60 / X60 Pro（同一机型，两种源码）
-    │   ├── padavanonly/               padavanonly 源码：config/{base.config,devices.txt,extra-packages.config} + scripts/{cache,diy-part1,diy-part2,gen-config,verify-config}.sh
+    │   ├── padavanonly/               padavanonly 源码：config/{base.config,devices.txt,extra-packages.config} + scripts/{diy-part1,diy-part2,gen-config,verify-config}.sh
     │   └── yuzhii0718/                yuzhii0718 源码：同上结构，base.config 独立一份
     ├── acrh17/                        ASUS ACRH17（同一机型，两个源码版本）
-    │   ├── 24.10/                     ImmortalWrt 24.10：config/{base,extra-packages}.config + scripts/{diy-part1,diy-part2,gen-config,verify-config,toolchain-fingerprint}.sh
+    │   ├── 24.10/                     ImmortalWrt 24.10：config/{base,extra-packages}.config + scripts/{diy-part1,diy-part2,gen-config,verify-config}.sh
     │   └── 23.05/                     ImmortalWrt 23.05（401 补丁 + sing-box 1.12.25）
     │       ├── config/{immortalwrt-23.05,extra-packages}.config
     │       ├── patches/ipq40xx-5.15/  401 内核补丁（官方 23.05 直接编会挂）
     │       ├── patches/feeds/packages/ sing-box 1.12.25 + Go 1.23.12 覆盖文件
-    │       └── scripts/{diy-part1,diy-part2,gen-config,verify-config,toolchain-fingerprint}.sh
+    │       └── scripts/{diy-part1,diy-part2,gen-config,verify-config}.sh
     ├── f7005mv3/                     ZTE F7005MV3
     │   ├── config/{zte,reference,extra-packages}.config
-    │   └── scripts/{cache,gen-config,verify-config}.sh
+    │   └── scripts/{gen-config,verify-config}.sh
     ├── pt1500-h01/                   友华 PT1500-H01（2.5G PON）
     │   ├── config/{rtl9617c,release}.config、config/required-packages.txt
-    │   ├── scripts/{diy-part1,diy-part2,toolchain-fingerprint}.sh、scripts/build-env/
+    │   ├── scripts/{diy-part1,diy-part2}.sh、scripts/build-env/
     │   └── files/www/iptv.m3u8       rootfs 注入（IPTV 列表）
     └── xg-040g-md/                   Nokia XG-040G-MD（Airoha AN7581）
         ├── config/{an7581,nokia_xg-040g-md-ubi,extra-packages}.config
-        ├── scripts/{diy-part1,diy-part2,pwrt-cache,prepare-*,patch-*,...}
+        ├── scripts/{diy-part1,diy-part2,prepare-*,patch-*,...}
         └── files/                    rootfs 注入文件
 ```
 
@@ -96,7 +96,7 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 | `build-f7005mv3.yml` | `source_branch`（默认 next）、`extra_plugins`、`cache`、`ccache`、`upload_release` |
 | `build-pt1500-h01.yml` | `branch`（默认 master）、`upload_release`、`reuse_toolchain`（源码固定 `crysister/rtl9617c-immortalwrt`，机型固定 `youhua_pt1500_h01_2p5g`，配置固定 `configs/rtl9617c.config`） |
 | `build-pt1500-h01-toolchain.yml` | `branch`（默认 master）、`force_rebuild` |
-| `build-040g-md.yml` | `branch`（默认 master）、`extra_plugins`、`scope`、`prebuilt_host`、`ignore_cache`、`release_backup`、`upload_release`、加密加速开关（机型固定 `nokia_xg-040g-md-ubi` / `an7581`，无需选 source/soc/profile） |
+| `build-040g-md.yml` | `branch`（默认 master）、`extra_plugins`、`scope`、`prebuilt_host`、`ignore_cache`、`upload_release`、加密加速开关（机型固定 `nokia_xg-040g-md-ubi` / `an7581`，无需选 source/soc/profile） |
 | `cache-clean.yml` | `mode`（list / rollover / prefix / all）、`prefix` |
 
 路径：**Actions → 对应 workflow → Run workflow**。
@@ -105,15 +105,19 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 
 ## 缓存
 
-`actions/cache` 每仓库上限 10 GB，条目 7 天不访问会被回收，所以做了三层控制：
+所有机型共用 **`.github/scripts/openwrt-cache.sh`**（唯一缓存实现，参考 VIKINGYFY/OpenWRT-CI 的目录契约）：
 
-| 机制 | 位置 | 说明 |
-|---|---|---|
-| 前缀隔离 | 每个机型独立前缀 | `<机型>-<源码>-<分支>-tc-<提交号>`，互不挤占 |
-| 自动轮换 | `build-*.yml` 末尾的 `cache-rollover` job | 每次构建成功只留当前一代，旧代删除 |
-| 保活 | `cache-keepalive.yml` | 每 3 天按精确 key 恢复一次，刷新 lastAccessedAt |
+| 项目 | 统一约定 |
+|---|---|
+| key 前缀 | `wrt-<机型>-<源码>-<分支>`（全部 `wrt-*` 命名空间） |
+| 工具链 key | `<前缀>-tc-<上游完整提交号>`，`restore-keys` 前缀回退上一代；编完工具链先存 `-early` |
+| dl key | `<前缀>-dl-<ISO 年周号>`（同周共享） |
+| 缓存路径 | `.ccache` + `staging_dir/host*` + `staging_dir/tool*`；`build_dir` 不进缓存，host 包戳由 `freeze/thaw` 存进 `staging_dir/host/.builddir-stamps` |
+| 恢复后处理 | `openwrt-cache.sh prepare`：还原戳镜像、非 target stamp 统一推到未来 +6h、写 `tmp/.build`、自检 host/交叉 gcc |
+| 自动轮换 | 构建成功后 `cache-rollover` job：每前缀只留本次工具链缓存 + 本周 dl |
+| 保活 | `cache-keepalive.yml` 每 3 天按家族恢复最新一代，刷新 lastAccessedAt |
 
-手动排障用 `cache-clean.yml`：`mode=list` 只看不删、`rollover` 每前缀留一代、`prefix` 删指定前缀、`all` 全清。
+手动排障用 `cache-clean.yml`：`mode=list` 只看不删、`rollover` 每家族留最新一代、`prefix` 删指定前缀（如 `wrt-pt1500-h01`）、`all` 全清。
 
 ---
 

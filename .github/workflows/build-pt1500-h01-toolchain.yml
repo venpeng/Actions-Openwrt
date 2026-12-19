@@ -7,12 +7,12 @@
 #
 # 为什么这两个 workflow 能互通：
 #   GitHub Actions 的 cache 是「仓库级」的 —— 不是按 workflow 隔离。
-#   只要两边用同一份指纹算法（devices/pt1500-h01/scripts/toolchain-fingerprint.sh），
-#   key 就一致，固件构建能直接 restore 这里存下的东西。
+#   两边都调用同一份 .github/scripts/openwrt-cache.sh 计算 key，
+#   key 一致，固件构建能直接 restore 这里存下的东西。
 #
 # 什么时候需要跑：
+#   - 上游有新提交导致 key 换代（rollover 会清旧代）
 #   - 上游升了 GCC / binutils / libc
-#   - 上游改了 toolchain/ 目录里的任何文件
 #   - cache 被驱逐了（7 天未访问 / 超出容量），固件构建提示未命中
 #
 name: Toolchain Builder (PT1500-H01)
@@ -43,6 +43,7 @@ env:
   REPO_URL: https://github.com/crysister/rtl9617c-immortalwrt
   REPO_BRANCH: ${{ (github.event.inputs.branch && github.event.inputs.branch != 'auto') && github.event.inputs.branch || 'master' }}
   SOC: rtl9617c
+  CACHE_DEVICE: pt1500-h01
   FORCE_REBUILD: ${{ github.event.inputs.force_rebuild || 'false' }}
   TZ: Asia/Shanghai
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -121,20 +122,16 @@ jobs:
         echo "--- 工具链参数 ---"
         grep -E "^CONFIG_(GCC_VERSION|BINUTILS_VERSION|LIBC|TARGET_SUFFIX|ARCH|CPU_TYPE)=" .config
 
-    - name: 计算工具链指纹
-      id: tc
-      run: |
-        # 与固件构建共用同一份脚本 —— 两边的 cache key 必须一致
-        bash "$GITHUB_WORKSPACE/devices/pt1500-h01/scripts/toolchain-fingerprint.sh" /workdir/openwrt
+    - name: 计算缓存 key
+      id: cachekeys
+      run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" key /workdir/openwrt
 
     - name: 检查是否已有缓存
       id: check
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
-        # ⚠ 必须和 restore/save 用同一个 key 前缀（v3），
-        #   否则这条会看到旧版缓存存在 → 判定「无需重编」→ v3 永远建不起来。
-        KEY="toolchain-v3-${{ steps.tc.outputs.fingerprint }}"
+        KEY="${{ steps.cachekeys.outputs.key }}"
         echo "要查的 key: $KEY"
 
         if [ "$FORCE_REBUILD" = "true" ]; then
@@ -143,7 +140,6 @@ jobs:
           exit 0
         fi
 
-        # REST 的 key 参数是「前缀匹配」，所以拿回来还要精确比对
         CNT=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" \
                 -H "Accept: application/vnd.github+json" \
                 "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/caches?key=${KEY}&per_page=100" \
@@ -159,66 +155,21 @@ jobs:
 
     - name: 恢复工具链缓存
       id: restore
-      # ⚠ 必须在「编译工具链」之前。
-      #   原来这个步骤排在第 10 位（build 之后），等于编译时工作区里根本没有缓存，
-      #   每次都从零编 tools + toolchain（46 分钟），restore 只起到「给 save 垫底」的作用。
-      #
-      #   无条件恢复：命中就省时间；没命中 restore 也只是 no-op
-      #   （fail-on-cache-miss 默认 false）。
       uses: actions/cache/restore@v5
       with:
-        # 与 build-pt1500-h01.yml 的 restore 逐项一致，否则固件构建永远命不中
         path: |
-          /workdir/openwrt/staging_dir/host
-          /workdir/openwrt/staging_dir/toolchain-*
-          /workdir/openwrt/build_dir/toolchain-*
-          /workdir/openwrt/build_dir/host
-        key: toolchain-v3-${{ steps.tc.outputs.fingerprint }}
-        # v2（内容齐，但戳记只推到「现在」）→ v1（只有 staging_dir）依次兜底。
-        # 前缀命中 v2 时，下面的「修正缓存时间戳」会把戳记推到未来，
-        # 于是工具链不会重编，编完直接存成 v3。
+          /workdir/openwrt/.ccache
+          /workdir/openwrt/staging_dir/host*
+          /workdir/openwrt/staging_dir/tool*
+        key: ${{ steps.cachekeys.outputs.key }}
         restore-keys: |
-          toolchain-v2-${{ steps.tc.outputs.fingerprint }}
-          toolchain-${{ steps.tc.outputs.fingerprint }}
+          ${{ steps.cachekeys.outputs.prefix }}-tc-
 
-    - name: 修正缓存时间戳
-      # 源码刚 clone（mtime=现在），缓存里的戳记是几天前 → make 会判定全部要重编。
-      #
-      # 第 2 批必须推到「未来」，理由与 build-pt1500-h01.yml 同一段注释：
-      #   tools/Makefile 的 $(STAGING_DIR)/.prepared: $(TMP_DIR)/.build
-      #   tmp/ 不在缓存里，每次 make 新建，mtime = 现在 → .prepared 被判过期 →
-      #   toolchain/compile 跟着被判过期 → 明明「缓存已存在」还是重编 26 分钟。
-      # 这里不推未来，Toolchain Builder 自己就会出现「need_build=false 但很慢」。
+    - name: 准备恢复的缓存
       if: steps.restore.outputs.cache-matched-key != ''
       run: |
-        cd /workdir/openwrt
-        DIRS="staging_dir/host build_dir/host"
-        for d in staging_dir/toolchain-* build_dir/toolchain-*; do [ -d "$d" ] && DIRS="$DIRS $d"; done
-
-        FUT=$(date -d 'now + 6 hours' '+%Y-%m-%d %H:%M:%S')
-        echo "戳记统一推到: ${FUT}"
-
-        # 第 1 批：非戳记文件 → 现在
-        find $DIRS -type f ! -path '*/stamp/*' ! -name '.built*' ! -name '.configured*' \
-          ! -name '.prepared*' ! -name '.installed*' -exec touch -h {} + 2>/dev/null || true
-
-        # 第 2 批：戳记 → 未来同一个绝对时刻（不要分几次 touch，避免微秒差）
-        find $DIRS \( -path '*/stamp/*' -o -name '.built*' -o -name '.configured*' \
-             -o -name '.prepared*' -o -name '.installed*' \) \
-          -exec touch -h -d "$FUT" {} + 2>/dev/null || true
-
-        # staging_dir/.prepared 不在 DIRS 里（DIRS 只有 staging_dir/host/*），单独补
-        for f in staging_dir/.prepared staging_dir/host/.prepared; do
-          if [ -e "$f" ]; then
-            touch -h -d "$FUT" "$f"
-            echo "✅ 已推到未来: $f"
-          else
-            echo "::warning::$f 不存在（tools 大概没编完过）"
-          fi
-        done
-
-        echo "tools 戳记: $(ls staging_dir/host/stamp/.tools_compile_* 2>/dev/null | wc -l) 个"
-        echo "工具链完成戳: $(ls staging_dir/toolchain-*/stamp/.gcc_final_installed 2>/dev/null | wc -l) 个"
+        echo "缓存来源: ${{ steps.restore.outputs.cache-matched-key }}"
+        bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" prepare /workdir/openwrt
 
     - name: 编译工具链
       id: build
@@ -242,29 +193,23 @@ jobs:
         echo "✅ 完成戳: $STAMP"
         ls -d staging_dir/toolchain-* build_dir/toolchain-* build_dir/host 2>/dev/null || true
 
+    - name: 冻结 build_dir 戳
+      if: steps.build.outcome == 'success'
+      run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" freeze /workdir/openwrt
+
     - name: 保存工具链缓存
       id: save
-      # ⚠ 不能写成 `steps.build.outcome == 'success'`：
-      #   「检查是否已有缓存」判定命中时 steps.build 是 skipped，条件恒为 false，
-      #   于是这个 workflow 就变成「查完说有缓存、然后什么都不做」——
-      #   而那个缓存是固件构建顺手存的（它只存 staging_dir，没有 build_dir）。
-      #   这里要的是「本次结束时工作区里确实有完整工具链」就存。
       if: >-
         success()
         && steps.build.outcome != 'failure'
-        && (steps.build.outcome == 'success' || steps.restore.outputs.cache-hit == 'true')
+        && steps.restore.outputs.cache-hit != 'true'
       uses: actions/cache/save@v5
       with:
-        # 四块缺一不可：
-        #   stamp 在 toolchain-*/ 和 host/stamp/ 里；
-        #   而没有 build_dir/host 的话，固件构建会重编全部 tools（19.9 min），
-        #   进而刷新 tools stamp、把工具链也拖着重编（26.2 min）。
         path: |
-          /workdir/openwrt/staging_dir/host
-          /workdir/openwrt/staging_dir/toolchain-*
-          /workdir/openwrt/build_dir/toolchain-*
-          /workdir/openwrt/build_dir/host
-        key: toolchain-v3-${{ steps.tc.outputs.fingerprint }}
+          /workdir/openwrt/.ccache
+          /workdir/openwrt/staging_dir/host*
+          /workdir/openwrt/staging_dir/tool*
+        key: ${{ steps.cachekeys.outputs.key }}
 
     - name: 结果汇总
       if: always()
@@ -274,7 +219,7 @@ jobs:
           echo ""
           echo "| 项目 | 值 |"
           echo "|---|---|"
-          echo "| 指纹 | \`${{ steps.tc.outputs.fingerprint }}\` |"
+          echo "| 指纹 | \`${{ steps.cachekeys.outputs.key }}\` |"
           if [ "${{ steps.check.outputs.need_build }}" = "true" ]; then
             echo "| 是否重新编译 | 是 |"
             echo "| 编译耗时 | ${{ steps.build.outputs.elapsed }} 秒 |"
@@ -283,7 +228,7 @@ jobs:
           fi
           # 缓存到底存下了没有 —— 之前这里静默跳过，看板上一片绿但什么都没存
           if [ "${{ steps.save.outcome }}" = "success" ]; then
-            echo "| 缓存 | 本次已写入 \`${{ steps.tc.outputs.fingerprint }}\` |"
+            echo "| 缓存 | 本次已写入 \`${{ steps.cachekeys.outputs.key }}\` |"
           elif [ "${{ steps.save.outcome }}" = "skipped" ]; then
             echo "| 缓存 | ⚠ 被跳过（见 build 步骤结果） |"
           else

@@ -3,14 +3,11 @@ name: Build ZTE F7005MV3
 # =============================================================
 # ZWRT / 中兴 F7005MV3（zte / zx279133，内核 7.3）
 #
-# 缓存脚本：devices/f7005mv3/scripts/cache.sh：
-#   1. key = <源站>-<分支>-<SoC>-<上游提交号>，restore-keys 用前缀回退，
-#      提交号变了也能命中上一代（缓存"永远命中"）
-#   2. 缓存 staging_dir/host* + tool* + .ccache；dl 单独一条（按周号复用）
-#   3. 恢复后跑 cache.sh prepare：还原 build_dir 的 host 戳、刷新 stamp、
-#      写 tmp/.build —— 否则 go 每轮完整自举（+20~40 分钟）
-#   4. actions/cache 7 天不访问会被回收，所以同一份内容另存 Release
-#      （cache-backup），配套 cache-keepalive 定时保活、cache-clean 清理旧代
+# 缓存脚本：全仓库统一 .github/scripts/openwrt-cache.sh
+#   1. key = wrt-<机型>-<源码>-<分支>-tc-<上游提交号>，restore-keys 前缀回退
+#   2. 缓存 staging_dir/host* + staging_dir/tool* + .ccache；dl 单独按周
+#   3. 恢复后统一 prepare：还原 build_dir 戳镜像、刷新非 target stamp、写 tmp/.build
+#   4. 构建成功后 cache-rollover 按前缀只留本次工具链缓存 + 本周 dl
 # =============================================================
 
 on:
@@ -57,6 +54,7 @@ on:
 
 env:
   SOURCE: zwrt
+  CACHE_DEVICE: f7005mv3
   REPO_URL: https://github.com/fxfall/ZWRT
   # 原来写死 master，但仓库默认分支和 v4.0 开发线都是 next，
   # 写死会让你 push 到 next 后 CI 仍拉旧 master（cache key 也带上分支名）。
@@ -70,7 +68,6 @@ env:
   #   cache 的 path 里 ${{ env.BUILD_ROOT }} 会解析成空串，缓存全部 miss。
   BUILD_ROOT: /workdir
   CACHE_ROOT: /workdir/openwrt
-  CACHE_RELEASE: cache-backup
   CONFIG_BASE: devices/f7005mv3/config/zte.config
   EXTRA_PLUGINS: ${{ inputs.extra_plugins || 'true' }}
   USE_CACHE: ${{ inputs.cache || 'enable' }}
@@ -89,6 +86,7 @@ jobs:
     outputs:
       cache_prefix: ${{ steps.cache-key.outputs.prefix }}
       cache_key: ${{ steps.cache-key.outputs.key }}
+      dl_key: ${{ steps.cache-key.outputs.dl_key }}
 
     steps:
       - name: Checkout
@@ -143,21 +141,17 @@ jobs:
           # 先建空目录：actions/cache 遇到不存在的 path 会跳过该条目
           mkdir -p .ccache
 
-      - name: Compute cache key
+      # ---------------------------------------------------------------
+      # 统一缓存（全部机型共用 .github/scripts/openwrt-cache.sh）
+      #   prefix = wrt-<机型>-<源码>-<分支>
+      #   工具链 = prefix-tc-<提交号>（-early 为编完工具链的早期快照）
+      #   dl     = prefix-dl-<年周号>
+      #   路径   = .ccache + staging_dir/host* + staging_dir/tool*
+      # ---------------------------------------------------------------
+      - name: Compute cache keys
         id: cache-key
-        run: |
-          S="$GITHUB_WORKSPACE/devices/f7005mv3/scripts/cache.sh"
-          [ -f "$S" ] || { echo "::error::缺 $S"; exit 1; }
-          chmod +x "$S"
-          bash "$S" key "$CACHE_ROOT"
-          slug=$(printf '%s' "${SOURCE:-unknown}" | tr -c 'A-Za-z0-9._-' '-')
-          echo "slug=${slug}" >> "$GITHUB_OUTPUT"
-          echo "week=$(date -u +%Y%V)" >> "$GITHUB_OUTPUT"
-          echo "commit=$(git -C "$CACHE_ROOT" rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" key "$CACHE_ROOT"
 
-      # ---------------------------------------------------------------
-      # 缓存恢复（三件套：staging_dir/host* + tool* + .ccache）
-      # ---------------------------------------------------------------
       - name: Restore build cache
         id: cache-restore
         if: env.USE_CACHE == 'enable'
@@ -165,64 +159,30 @@ jobs:
         continue-on-error: true
         with:
           key: ${{ steps.cache-key.outputs.key }}
-          restore-keys: ${{ steps.cache-key.outputs.prefix }}-
+          restore-keys: |
+            ${{ steps.cache-key.outputs.prefix }}-tc-
           path: |
             /workdir/openwrt/.ccache
             /workdir/openwrt/staging_dir/host*
             /workdir/openwrt/staging_dir/tool*
 
-      # actions/cache 7 天不访问即回收，Release 备份是长期兜底
-      - name: Restore cache from Release backup
-        id: release-restore
-        if: >-
-          env.USE_CACHE == 'enable'
-          && steps.cache-restore.outputs.cache-matched-key == ''
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cd "$CACHE_ROOT"
-          PREFIX="${{ steps.cache-key.outputs.prefix }}"
-          if ! gh release view "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $CACHE_RELEASE 还不存在（首次运行），走真编译"
-            exit 0
-          fi
-          ASSET=$(gh release view "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" \
-            --json assets -q ".assets[].name" 2>/dev/null \
-            | grep "^${PREFIX}-" | sort -r | head -1 || true)
-          if [ -z "$ASSET" ]; then
-            echo "Release 里没有 ${PREFIX}- 的备份"
-            exit 0
-          fi
-          echo "从 Release 恢复: $ASSET"
-          gh release download "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" -p "$ASSET" -D .
-          if bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/cache.sh" unpack "$CACHE_ROOT" "./$ASSET"; then
-            echo "restored_key=${ASSET%.tzst}" >> "$GITHUB_OUTPUT"
-          fi
-          rm -f "$ASSET"
-
-      - name: Prepare restored build cache
-        if: >-
-          env.USE_CACHE == 'enable'
-          && (steps.cache-restore.outputs.cache-matched-key != ''
-              || steps.release-restore.outputs.restored_key != '')
-        env:
-          CACHE_EXACT: ${{ (steps.cache-restore.outputs.cache-hit == 'true' || (steps.release-restore.outputs.restored_key != '' && steps.release-restore.outputs.restored_key == steps.cache-key.outputs.key)) && 'true' || 'false' }}
-        run: |
-          echo "恢复来源: ${{ steps.cache-restore.outputs.cache-matched-key || format('Release:{0}', steps.release-restore.outputs.restored_key) }}"
-          echo "actions/cache 精确命中: ${{ steps.cache-restore.outputs.cache-hit }}"
-          bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/cache.sh" prepare "$CACHE_ROOT"
-
-      # dl 下载缓存（2~5 GB）：按分支 + 周号复用，构建失败也能留下
       - name: Restore dl cache
+        id: dl-restore
         if: env.USE_CACHE == 'enable'
         uses: actions/cache/restore@v5
         continue-on-error: true
         with:
-          path: /workdir/openwrt/dl
-          key: ${{ steps.cache-key.outputs.slug }}-dl-${{ env.REPO_BRANCH }}-${{ steps.cache-key.outputs.week }}
+          key: ${{ steps.cache-key.outputs.dl_key }}
           restore-keys: |
-            ${{ steps.cache-key.outputs.slug }}-dl-${{ env.REPO_BRANCH }}-
+            ${{ steps.cache-key.outputs.prefix }}-dl-
+          path: /workdir/openwrt/dl
+
+      - name: Prepare restored build cache
+        id: tc-prepare
+        if: env.USE_CACHE == 'enable' && steps.cache-restore.outputs.cache-matched-key != ''
+        run: |
+          echo "缓存来源: ${{ steps.cache-restore.outputs.cache-matched-key }}"
+          bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" prepare "$CACHE_ROOT"
 
       # ---------------------------------------------------------------
       # feeds 前钩子
@@ -293,6 +253,26 @@ jobs:
           echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
 
       # ---------------------------------------------------------------
+      # 下载（dl 缓存按周统一 key）
+      # ---------------------------------------------------------------
+      - name: Download package
+        id: package
+        run: |
+          cd "$CACHE_ROOT"
+          make download -j8
+          # 只清理 dl 顶层的小文件（下载失败残留）；不要递归碰 go-mod-cache
+          find dl -maxdepth 1 -type f -size -1024c -exec ls -l {} \;
+          find dl -maxdepth 1 -type f -size -1024c -exec rm -f {} \;
+
+      - name: Save dl cache
+        if: success() && env.USE_CACHE == 'enable' && steps.dl-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          key: ${{ steps.cache-key.outputs.dl_key }}
+          path: /workdir/openwrt/dl
+
+      # ---------------------------------------------------------------
       # 编译
       # ---------------------------------------------------------------
       - name: Build tools & toolchain
@@ -307,7 +287,7 @@ jobs:
 
       - name: Freeze host stamps
         if: env.USE_CACHE == 'enable' && steps.toolchain.outcome == 'success'
-        run: bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/cache.sh" freeze "$CACHE_ROOT"
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" freeze "$CACHE_ROOT"
 
       - name: Save toolchain cache (early)
         if: >-
@@ -334,22 +314,13 @@ jobs:
       # ---------------------------------------------------------------
       # 缓存回写
       # ---------------------------------------------------------------
-      - name: Save dl cache
-        # 失败也要存：这一趟已经下好的包没必要让下一轮重下
-        if: env.USE_CACHE == 'enable' && !cancelled()
-        continue-on-error: true
-        uses: actions/cache/save@v5
-        with:
-          path: /workdir/openwrt/dl
-          key: ${{ steps.cache-key.outputs.slug }}-dl-${{ env.REPO_BRANCH }}-${{ steps.cache-key.outputs.week }}
-
       - name: Freeze host stamps (final)
         if: env.USE_CACHE == 'enable' && steps.compile.outcome == 'success'
-        run: bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/cache.sh" freeze "$CACHE_ROOT"
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" freeze "$CACHE_ROOT"
 
       - name: Cache status
         if: always()
-        run: bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/cache.sh" status "$CACHE_ROOT" || true
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" status "$CACHE_ROOT" || true
 
       - name: Save build cache
         if: >-
@@ -364,50 +335,6 @@ jobs:
             /workdir/openwrt/.ccache
             /workdir/openwrt/staging_dir/host*
             /workdir/openwrt/staging_dir/tool*
-
-      - name: Save cache to Release backup
-        if: >-
-          env.USE_CACHE == 'enable'
-          && success()
-          && steps.cache-restore.outputs.cache-hit != 'true'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cd "$CACHE_ROOT"
-          KEY="${{ steps.cache-key.outputs.key }}"
-          PREFIX="${{ steps.cache-key.outputs.prefix }}"
-          TARBALL="${KEY}.tzst"
-
-          if ! bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/cache.sh" pack "$CACHE_ROOT" "$CACHE_ROOT/$TARBALL"; then
-            echo "::warning::打包失败，跳过 Release 备份"
-            exit 0
-          fi
-          SZ=$(stat -c%s "$TARBALL")
-          if [ "$SZ" -gt 2000000000 ]; then
-            echo "::warning::${SZ} 字节超过 Release 单文件 2 GiB 上限，跳过备份；actions/cache 那条通道仍然有效"
-            rm -f "$TARBALL"; exit 0
-          fi
-
-          if ! gh release view "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" \
-              --title "Build Cache Backup" \
-              --notes "ZWRT F7005MV3 构建缓存（staging_dir/host* + tool* + .ccache）的长期备份，由 build-zwrt / cache-keepalive 自动维护，请勿手动删除。" \
-              --latest=false || true
-          fi
-
-          echo "上传 $TARBALL ($(( SZ / 1048576 )) MB)"
-          gh release upload "$CACHE_RELEASE" "$TARBALL" --repo "$GITHUB_REPOSITORY" --clobber
-
-          # 同前缀的其它代已经没用了（前缀回退只会取最新那份）
-          gh release view "$CACHE_RELEASE" --repo "$GITHUB_REPOSITORY" \
-            --json assets -q '.assets[] | "\(.createdAt) \(.name)"' 2>/dev/null \
-            | grep " ${PREFIX}-" | awk '{print $2}' | grep -vx "$TARBALL" \
-            | while read -r old; do
-                echo "删除旧备份: $old"
-                gh release delete-asset "$CACHE_RELEASE" "$old" --repo "$GITHUB_REPOSITORY" -y 2>/dev/null || true
-              done
-          rm -f "$TARBALL"
 
       # ---------------------------------------------------------------
       # 产物
@@ -501,5 +428,5 @@ jobs:
           PREFIX: ${{ needs.build.outputs.cache_prefix }}
           KEY: ${{ needs.build.outputs.cache_key }}
         run: |
-          chmod +x devices/f7005mv3/scripts/cache.sh
-          bash devices/f7005mv3/scripts/cache.sh rollover
+          chmod +x .github/scripts/openwrt-cache.sh
+          bash .github/scripts/openwrt-cache.sh rollover

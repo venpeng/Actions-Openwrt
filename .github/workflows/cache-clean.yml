@@ -1,15 +1,13 @@
 name: Cache Clean
 
 # =============================================================
-# 缓存清理
-#   上游 OpenWRT-CI 每周把缓存全删光（他们每天定时编译）；本仓库是手动编译，
-#   全删的代价太大（下次冷编 1~2 小时），所以把「删什么」做成显式选项：
+# 缓存清理（统一缓存 key：wrt-<机型>-<源码>-<分支>-tc-<commit> / -dl-<年周号>）
+#   上游 OpenWRT-CI 每周把缓存全删光（他们每天定时编译）；本仓库多机型共用
+#   10GB 配额，全删代价太大，所以把「删什么」做成显式选项：
 #     list      只列出，不删（默认，先看清楚再动手）
-#     rollover  每个前缀只留最新一代（可定时跑）
-#     prefix    只删指定前缀下的全部条目
-#     all       全删（含 dl 与 Release 备份，慎用）
-# ★ dl 也参与 rollover 且只留最新一代：它只增不减，新一轮必是上一轮的超集，
-#   留旧的只会白占 10GB 配额、把工具链缓存挤出去。
+#     rollover  每个前缀只留最新完整工具链缓存 + 最新 dl（可定时跑）
+#     prefix    只删指定前缀下的全部条目（例：wrt-pt1500-h01）
+#     all       全删（含旧 Release 备份，慎用）
 # =============================================================
 
 on:
@@ -84,19 +82,21 @@ jobs:
               ;;
 
             rollover)
-              # 与 cache-keepalive 的分族规则一致：剥 -early、40 位提交号、6 位周号
+              # 统一 key 家族：剥掉末尾 -tc-<40hex>(-early) 或 -dl-<6位周号>
+              # 每个家族只保留：最新完整 tc（不带 -early）+ 最新 dl
               KEEP=$(gh cache list -R "$GITHUB_REPOSITORY" --limit 200 \
                        --json key,createdAt \
-                       --jq '[ .[] | select(.key | startswith("zwrt-")) ]
+                       --jq '[ .[] | select(.key | startswith("wrt-")) ]
                              | group_by(.key
-                                 | sub("-early$"; "")
-                                 | sub("-[0-9a-f]{40}$"; "")
-                                 | sub("-[0-9]{6}$"; ""))
+                                 | sub("-(tc-[0-9a-f]{40}(-early)?|dl-[0-9]{4,6})$"; ""))
                              | map(
                                  (sort_by(.createdAt) | reverse) as $g
-                                 | (($g | map(select(.key | endswith("-early") | not)) | first)
-                                    // $g[0]) | .key
+                                 | ([ $g[] | select(.key | test("-tc-[0-9a-f]{40}$")) ] | .[0].key // null) as $tc
+                                 | ([ $g[] | select(.key | test("-dl-[0-9]{4,6}$")) ] | .[0].key // null) as $dl
+                                 | ([ $tc, $dl ] | map(select(. != null)))
+                                 | if length == 0 then [ $g[0].key ] else . end
                                )
+                             | add // []
                              | .[]')
               echo "保留的 key："
               printf '%s\n' "$KEEP" | sed 's/^/  /'

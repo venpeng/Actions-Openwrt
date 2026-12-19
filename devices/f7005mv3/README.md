@@ -28,15 +28,14 @@
 
 | 机制 | 说明 |
 | --- | --- |
-| key | `<源站>-<分支>-<SoC>-<上游提交号>`，如 `zwrt-next-zx279133-<sha>` |
-| restore-keys | `zwrt-next-zx279133-`，提交号变了也能命中上一代（前缀回退） |
+| key | 统一 `wrt-f7005mv3-<源码>-<分支>-tc-<上游提交号>`（`.github/scripts/openwrt-cache.sh` 生成） |
+| restore-keys | 同前缀 `-tc-`，提交号变了也能命中上一代（前缀回退） |
 | 缓存内容 | `staging_dir/host*`（host + hostpkg，go 在这）、`staging_dir/tool*`（交叉编译器）、`.ccache` |
-| dl 缓存 | 单独一条 `zwrt-dl-<分支>-<年周号>`（如 `zwrt-dl-next-202650`），只按周滚动，构建失败也会保存 |
-| build_dir 戳 | 只把 `.prepared/.configured/.built` 这些**空文件戳**冻进 `staging_dir/host/.builddir-stamps`，不冻内容（build_dir 有 13~14 GB） |
-| 恢复后处理 | `cache.sh prepare`：还原戳 → 刷新非 target 的 stamp → 写 `tmp/.build` → 清 tools/toolchain 的 compile 戳（非精确命中时） |
-| 7 天回收兜底 | 同一份缓存打包存到 Release `cache-backup`，`cache-clean.yml` 维护 |
-| 保活 | `cache-keepalive.yml` 每 3 天按前缀恢复一次最新一代，刷新访问时间 |
-| 旧代清理 | 构建成功后 `cache-rollover` 作业删掉同前缀旧条目；每周一 `cache-clean` 再轮换一次 |
+| dl 缓存 | 同为统一前缀：`wrt-f7005mv3-<源码>-<分支>-dl-<年周号>`，只按周滚动 |
+| build_dir 戳 | 只把 `.prepared/.configured/.built` 空文件戳冻进 `staging_dir/host/.builddir-stamps`，不冻内容（build_dir 有 13~14 GB） |
+| 恢复后处理 | 共享脚本 `prepare`：还原戳镜像 → 非 target stamp 推到未来 +6h → 写 `tmp/.build` → host/交叉 gcc 自检 |
+| 保活 | `cache-keepalive.yml` 每 3 天按家族恢复一次最新一代，刷新访问时间 |
+| 旧代清理 | 构建成功后 `cache-rollover` 作业只留本次工具链缓存 + 本周 dl；每周一 `cache-clean` 再轮换一次 |
 
 **为什么必须冻 build_dir 的戳**：`include/host-build.mk` 的依赖链是
 `installed ← built ← configured ← prepared`，其中只有 `installed` 在
@@ -53,7 +52,7 @@ scripts/gen-config.sh          基础配置 + 机型 -> openwrt/.config
 scripts/diy-part1.sh           feeds 更新前钩子（换源 / 追加 feed 等）
 scripts/diy-part2.sh           额外插件 + 其它默认值定制（defconfig 前写入 .config）
 scripts/verify-config.sh       defconfig 后校验：目标/机型/内核/语言/插件/代理
-scripts/cache.sh               缓存助手：key/prepare/freeze/rollover/pack/unpack/status
+（缓存助手统一为仓库根 `.github/scripts/openwrt-cache.sh`，本目录不再维护 cache.sh）
 .github/workflows/build-f7005mv3.yml（仓库根）          主流程
 .github/workflows/cache-keepalive.yml（仓库根）     缓存保活（每 3 天）
 .github/workflows/cache-clean.yml（仓库根）         缓存清理（每周轮换 + 手动模式）
@@ -98,6 +97,6 @@ scripts/cache.sh               缓存助手：key/prepare/freeze/rollover/pack/u
 | --- | --- |
 | `feeds update` 报 `couldn't find remote ref` / `unable to read tree` | `feeds.conf.default` 里钉的提交在上游被 rebase 掉了；换一个可达的提交（本地 clone 后 `git cat-file -e <sha>^{commit}`） |
 | 冷编译很慢（1~2 小时） | 正常：内核 7.3 + 全量 world。第二次起命中缓存，工具链那 40~70 分钟会省掉 |
-| 恢复缓存后仍重编工具链 | 看日志里 `host 戳 installed=… built=…`；`built=0` 说明 `cache.sh freeze` 没跑或缓存是旧的 |
-| 缓存 7 天后消失 | `cache-keepalive.yml` 会每 3 天保活；也可以手动跑一次，或从 Release `cache-backup` 恢复（主流程会自动尝试） |
+| 恢复缓存后仍重编工具链 | 看日志里 `host 戳 installed=… built=…`；`built=0` 说明 `openwrt-cache.sh freeze` 没跑或缓存是旧的 |
+| 缓存 7 天后消失 | `cache-keepalive.yml` 会每 3 天保活；也可以手动触发一次构建重新生成缓存 |
 | `Image too big` | 先 `extra_plugins=false` 跑通，再逐个加回来 |

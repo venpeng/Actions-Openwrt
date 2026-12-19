@@ -40,7 +40,7 @@
 
 > 首次运行建议：先跑一次 `scope=toolchain-only` 把工具链缓存建起来（约 25 分钟），
 > 之后再跑 `firmware` 就只编 target 侧，省掉重复的工具链编译。两个分支各有一份缓存，
-> key 前缀分别是 `mt7986-padavanonly-…` 和 `mt7986-yuzhii0718-…`，互不干扰。
+> key 前缀分别是 `wrt-x60-padavanonly-…` 和 `wrt-x60-yuzhii0718-…`（统一脚本生成），互不干扰。
 
 ### 改了 workflow 怎么同步到另一个分支
 
@@ -66,7 +66,6 @@ devices/x60/
 │   ├── config/extra-packages.config 额外插件清单（改这里就能加/减插件）
 │   ├── scripts/gen-config.sh       基础配置 + 机型 + 插件 → .config
 │   ├── scripts/verify-config.sh    defconfig 后校验（机型丢失直接中止）
-│   ├── scripts/cache.sh            缓存 key / 恢复后处理 / 冻结戳 / 轮换 / 报告
 │   ├── scripts/diy-part1.sh        feeds 更新前的钩子（换源、加 feed）
 │   ├── scripts/diy-part2.sh        defconfig 前的钩子（改 IP/主机名、追加配置）
 │   └── README.md / 附加插件选择.txt
@@ -93,17 +92,17 @@ devices/x60/
 缓存两条 key，前缀只由「源码 + 分支」决定，机型不进 key：
 
 ```
-mt7986-<源码>-<分支>-tc-<提交号12位>        staging_dir/host* + staging_dir/tool*
-mt7986-<源码>-<分支>-tc-<提交号12位>-early  工具链刚编完时的早期快照
-mt7986-<源码>-<分支>-dl-<年周号>            dl/ 源码包下载缓存
+wrt-x60-<源码>-<分支>-tc-<提交号>        staging_dir/host* + staging_dir/tool* + .ccache
+wrt-x60-<源码>-<分支>-tc-<提交号>-early  工具链刚编完时的早期快照
+wrt-x60-<源码>-<分支>-dl-<年周号>        dl/ 源码包下载缓存
 ```
 
 - `restore-keys` 用前缀回退，提交号变了也能拿到上一代 → 缓存几乎总能命中
-- 恢复后 `cache.sh prepare` 会：还原 `build_dir` 的 host 包戳、把非 target 的 stamp 刷成当前时间、
-  写 `tmp/.build` —— 少这一步 make 会认为没编过，工具链白重编一遍
+- 恢复后共享脚本 `openwrt-cache.sh prepare` 会：还原 `build_dir` 的 host 包戳、把非 target 的 stamp 推到未来、
+  写 `tmp/.build`、自检 host/交叉 gcc —— 少这一步 make 会认为没编过，工具链白重编一遍
 - `build_dir/host/*/.built` 这些「戳」会被冻进 `staging_dir/host/.builddir-stamps` 随缓存走：
   不冻的话 go / rust 那类 host 包每轮都要重新自举（实测多 20~40 分钟）
-- 工具链一编完立刻存一份 `-early`：后面最长两小时，超时被取消也不至于白编
+- 缓存实现统一在仓库根 `.github/scripts/openwrt-cache.sh`，本目录不再保留 `cache.sh`；工具链一编完立刻存一份 `-early`，超时被取消也不至于白编
 - 自检：缓存里 `staging_dir/host/bin/gcc` 或交叉 gcc 缺失时，自动清掉对应目录重编（缓存坏了能自愈）
 - `cache-rollover` 作业在构建成功后清理同前缀的旧代（含已经不用的 `-early` 快照），
   每个前缀最终只留「当前完整版 + 本周 dl」，10GB 配额不会被旧条目吃满
@@ -133,7 +132,7 @@ ttyd / upnp / wechatpush / wol，以及它们的直接依赖。
 **改基础配置**（内核选项、包选择）→ 建议本地 `make menuconfig` 后，
 把 `CONFIG_TARGET_*DEVICE*`、`CONFIG_DEFAULT_*`、额外插件那几行删掉，再覆盖 `config/base.config`
 
-**缓存吃紧** → `Actions` → `Cache Clean`，前缀填 `mt7986-padavanonly-`，先 `dry_run=true` 看清楚
+**缓存吃紧** → `Actions` → `Cache Clean`，前缀填 `wrt-x60-padavanonly-`，先 `dry_run=true` 看清楚
 
 ## 常见坑
 
@@ -142,7 +141,7 @@ ttyd / upnp / wechatpush / wol，以及它们的直接依赖。
 | `机型 X 不在当前源码树里` | 手填了源码树里没有的机型（`-ubi` 布局只有 `yuzhii0718` 源码才有） |
 | `defconfig 后被丢弃`（verify 步骤硬失败） | 同上；这个检查就是为了不让你拿到「别的机器的固件」 |
 | 工具链编译报错、之前又能过 | 上游 bump 了 gcc/binutils，旧缓存不匹配：先用 `cache=disable` 冷编一次，再回 `enable` |
-| 缓存写不进去（`Cache size exceeded`） | 跑一次 `Cache Clean`，或把前缀填 `mt7986-` 全清后重跑 |
+| 缓存写不进去（`Cache size exceeded`） | 跑一次 `Cache Clean`，或把前缀填 `wrt-x60-` 全清后重跑 |
 | `make download` 连续 3 次失败 | 上游包地址挂了或被限流，日志里搜 `failed to download`；重跑通常能过 |
 | 编译在 300 分钟超时 | 冷编译的正常边界；先跑 `toolchain-only` 预热工具链 |
 

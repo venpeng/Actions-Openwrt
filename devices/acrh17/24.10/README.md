@@ -84,7 +84,6 @@ devices/acrh17/24.10/
 ├── scripts/verify-config.sh     defconfig 后校验
 ├── scripts/diy-part1.sh         feeds 更新前（当前为空壳）
 ├── scripts/diy-part2.sh         feeds 更新后：改 WiFi SSID
-├── scripts/toolchain-fingerprint.sh  工具链缓存指纹
 └── 附加插件选择.txt              插件菜单路径备忘（人工参考，CI 不读）
 ```
 
