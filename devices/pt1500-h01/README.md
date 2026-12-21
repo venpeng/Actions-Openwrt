@@ -3,7 +3,7 @@
 友华 **PT1500-H01**（Realtek **RTL9617C**，2.5G PON，无 WiFi / 无 USB）的 OpenWrt 固件云编译。
 
 本目录结构、workflow、diy 脚本与缓存策略整体照搬上游
-[`dhxdltx/Actions-OpenWrt-RTL9617C`](https://github.com/dhxdltx/Actions-OpenWrt-RTL9617C)，
+[`HOT-POT1/RTL9617C-Build`](https://github.com/HOT-POT1/RTL9617C-Build)，
 只保留 PT1500-H01 需要的附加插件组合；旧版自研 preflight / FIT 校验 / 自定义 uci-defaults 与状态页覆盖层已移除。
 
 ## 源码与产物
@@ -92,6 +92,6 @@ devices/pt1500-h01/
 
 ## 上游参考
 
-- [`dhxdltx/Actions-OpenWrt-RTL9617C`](https://github.com/dhxdltx/Actions-OpenWrt-RTL9617C) —— 本目录 workflow / diy / 配置结构来源
+- [`HOT-POT1/RTL9617C-Build`](https://github.com/HOT-POT1/RTL9617C-Build) —— 本目录 workflow / diy / 配置结构来源
 - [`crysister/rtl9617c-immortalwrt`](https://github.com/crysister/rtl9617c-immortalwrt) —— 默认源码（ImmortalWrt + Linux 6.18 + `rtl9617c-packages` / `rtl9617c_toys`）
 - [`P3TERX/Actions-OpenWrt`](https://github.com/P3TERX/Actions-OpenWrt) —— Actions 模板

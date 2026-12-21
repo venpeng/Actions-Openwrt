@@ -33,7 +33,7 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 > —— 本仓库 `devices/xg-040g-md/` 的 workflow 结构、缓存策略与板级适配思路参考该仓库；
 > 源码指向上游 `pbs05/ponwrt`。
 
-> **PT1500-H01 上游参考仓库**：[dhxdltx/Actions-OpenWrt-RTL9617C](https://github.com/dhxdltx/Actions-OpenWrt-RTL9617C)
+> **PT1500-H01 上游参考仓库**：[HOT-POT1/RTL9617C-Build](https://github.com/HOT-POT1/RTL9617C-Build)
 > —— `devices/pt1500-h01/` 的 workflow、diy 脚本、配置与缓存策略整体照搬该仓库，
 > 默认源码指向 `crysister/rtl9617c-immortalwrt@master`，附加插件按本机型清单精简。
 
