@@ -15,12 +15,14 @@
 | **ASUS ACRH17**（24.10） | ImmortalWrt `24.10` | `sysupgrade.bin` | `build-acrh17-2410.yml` |
 | **ASUS ACRH17**（23.05） | ImmortalWrt `23.05` | `sysupgrade.bin` | `build-acrh17-2305.yml` |
 | **ZTE F7005MV3** | ZWRT（中兴 ZX279133） | `squashfs-sysupgrade.bin` | `build-f7005mv3.yml` |
+| **Skyworth SK-D840N**（移动版） | ZWRT（创维 ZX279133） | `squashfs-sysupgrade.bin` | `build-d840n.yml` |
 | **友华 PT1500-H01** | rtl9617c-immortalwrt（Realtek RTL9617C） | `squashfs-sysupgrade.itb` | `build-pt1500-h01.yml` |
 | **Nokia XG-040G-MD**（XG-PON ONU） | PonWrt（Airoha AN7581） | `squashfs-sysupgrade.itb` | `build-040g-md.yml` |
 
 > 两种产物格式不要混：`rtl9617c` 平台（PT1500 / PT1570）是 FIT 镜像 `.itb`，
-> 由 U-Boot 写 `fit` 卷；`zx279133` 平台（F7005MV3）是 UBI/squashfs 布局的 `.bin`，
-> 完整文件名为 `immortalwrt-zte-zx279133-zte_f7005mv3-squashfs-sysupgrade.bin`。
+> 由 U-Boot 写 `fit` 卷；`zx279133` 平台（F7005MV3 / SK-D840N）是 UBI/squashfs 布局的 `.bin`，
+> 完整文件名如 `immortalwrt-zte-zx279133-zte_f7005mv3-squashfs-sysupgrade.bin` /
+> `immortalwrt-zte-zx279133-skyworth_sk-d840n-squashfs-sysupgrade.bin`。
 
 `build-pt1500-h01.yml` 固定源码 `crysister/rtl9617c-immortalwrt`、固定机型 `youhua_pt1500_h01_2p5g`（PT1500-H01），不再提供 `source` / `profile` 下拉。
 
@@ -50,6 +52,7 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 │   ├── build-acrh17-2410.yml   ASUS ACRH17（24.10）
 │   ├── build-acrh17-2305.yml   ASUS ACRH17（23.05：401 内核补丁 + sing-box 1.12.25）
 │   ├── build-f7005mv3.yml        ZTE F7005MV3
+│   ├── build-d840n.yml           Skyworth SK-D840N（ZX279133）
 │   ├── build-pt1500-h01.yml      友华 PT1500-H01（2.5G PON）
 │   ├── build-040g-md.yml          Nokia XG-040G-MD（Airoha AN7581）
 │   ├── cache-clean.yml           缓存清理（手动模式 + 每周轮换）
@@ -70,6 +73,9 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
     ├── f7005mv3/                     ZTE F7005MV3
     │   ├── config/{zte,reference,extra-packages}.config
     │   └── scripts/{gen-config,verify-config}.sh
+    ├── d840n/                        Skyworth SK-D840N（ZX279133）
+    │   ├── config/{zte,extra-packages}.config
+    │   └── scripts/{diy-part1,diy-part2,gen-config,verify-config}.sh
     ├── pt1500-h01/                   友华 PT1500-H01（2.5G PON）
     │   ├── config/{rtl9617c,release}.config、config/required-packages.txt
     │   ├── scripts/{diy-part1,diy-part2}.sh、scripts/build-env/
@@ -92,6 +98,7 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 | `build-acrh17-2410.yml` | `scope`（firmware / toolchain-only）、`extra_plugins`、`upload_release` |
 | `build-acrh17-2305.yml` | `scope`（firmware / toolchain-only）、`extra_plugins`、`upload_release` |
 | `build-f7005mv3.yml` | `scope`（firmware / toolchain-only）、`source_branch`（默认 next）、`extra_plugins`、`cache`、`ccache`、`upload_release` |
+| `build-d840n.yml` | `scope`（firmware / toolchain-only）、`source_branch`（默认 next）、`extra_plugins`、`cache`、`ccache`、`upload_release` |
 | `build-pt1500-h01.yml` | `scope`（firmware / toolchain-only）、`branch`（默认 master）、`upload_release`、`reuse_toolchain`（源码固定 `crysister/rtl9617c-immortalwrt`，机型固定 `youhua_pt1500_h01_2p5g`，配置固定 `config/rtl9617c.config`） |
 | `build-040g-md.yml` | `branch`（默认 master）、`extra_plugins`、`scope`、`prebuilt_host`、`ignore_cache`、`upload_release`、加密加速开关（机型固定 `nokia_xg-040g-md-ubi` / `an7581`，无需选 source/soc/profile） |
 | `cache-clean.yml` | `mode`（list / rollover / prefix / all）、`prefix` |
