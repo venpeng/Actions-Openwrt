@@ -663,7 +663,7 @@ jobs:
         echo "status=success" >> "$GITHUB_OUTPUT"
 
     - name: Upload firmware to release
-      uses: softprops/action-gh-release@master
+      uses: softprops/action-gh-release@v2
       if: steps.tag.outputs.status == 'success' && !cancelled()
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -682,7 +682,7 @@ jobs:
     # 原来用 dev-drprasad/delete-older-releases@master，但它的 action.yml
     # 至今还是 `using: node20` → 每次发版都吃一条 Node 20 弃用警告。
     # 上游长期没跟进，改成 runner 自带的 gh CLI，行为等价：
-    #   keep_latest: 3  → 只留最新 3 个
+    #   keep_latest: 20  → 只留最新 20 个
     #   delete_tags: true → --cleanup-tag 连 tag 一起删
     - name: Remove old Releases
       if: env.BUILD_SCOPE != 'toolchain-only' && env.UPLOAD_RELEASE == 'true' && !cancelled()
@@ -694,7 +694,7 @@ jobs:
         # 落文件再 while read：管道会进子 shell；且 `[ -z "$x" ] && continue`
         # 在 bash -e 下整条返回 1 会直接杀脚本，必须写成 if。
         gh release list --limit 100 --json tagName,createdAt \
-          --jq 'sort_by(.createdAt) | reverse | .[3:] | .[].tagName' > /tmp/old-tags.txt
+          --jq 'sort_by(.createdAt) | reverse | .[20:] | .[].tagName' > /tmp/old-tags.txt
         while IFS= read -r tag; do
           if [ -z "$tag" ]; then
             continue
