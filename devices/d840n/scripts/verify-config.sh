@@ -6,7 +6,7 @@
 #   defconfig 会静默丢弃源码树里不存在的符号 —— 机型选错、feeds 没装全、
 #   插件名写错，全都表现为「编译成功但固件里没有」。
 #
-# 用法: verify-config.sh <openwrt目录> <extra_plugins:true|false> <proxy:prism|homeproxy>
+# 用法: verify-config.sh <openwrt目录> <extra_plugins:true|false>
 # 硬失败：板型不对、机型符号没选上
 # 软提示：额外插件缺失（只 warning，不阻断）
 # =============================================================
@@ -15,7 +15,6 @@ set -uo pipefail
 
 OW="${1:-.}"
 EXTRA="${2:-false}"
-PROXY="${3:-prism}"
 
 CI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EXTRA_FILE="${EXTRA_FILE:-$CI_DIR/../config/extra-packages.config}"
@@ -114,36 +113,21 @@ if [ -f target/linux/zte/image/pon-onus.mk ]; then
   fi
 fi
 
-# ---- 5d) 代理二选一（proxy 输入，默认 prism；与 diy-part2.sh 对应）----
+# ---- 5d) 代理固定 prism（luci-app-prism）；homeproxy 与 ZWRT 不兼容已停用 ----
 if [ "$EXTRA" = "true" ]; then
-  if [ "$PROXY" = "prism" ]; then
-    if grep -qx 'CONFIG_PACKAGE_luci-app-prism=y' .config; then
-      echo "代理       : prism（luci-app-prism）✅"
-    else
-      echo "::error::proxy=prism 但 CONFIG_PACKAGE_luci-app-prism 没进 .config（源码树缺包或依赖被丢弃？）"
-      FAIL=1
-    fi
-    if grep -qx 'CONFIG_PACKAGE_kmod-npu-tun=y' .config; then
-      echo "NPU 加速   : kmod-npu-tun ✅"
-    else
-      echo "::warning::kmod-npu-tun 未进 .config，prism 的 NPU 直通可能不可用"
-    fi
-    if grep -qx 'CONFIG_PACKAGE_luci-app-homeproxy=y' .config; then
-      echo "::warning::proxy=prism 但 luci-app-homeproxy 仍被选中（互斥未生效？）"
-    fi
-  elif [ "$PROXY" = "homeproxy" ]; then
-    if grep -qx 'CONFIG_PACKAGE_luci-app-homeproxy=y' .config && grep -qx 'CONFIG_PACKAGE_sing-box=y' .config; then
-      SB=$(grep -m1 '^PKG_VERSION:=' feeds/packages/net/sing-box/Makefile 2>/dev/null | sed 's/.*:=//')
-      echo "代理       : homeproxy + sing-box ${SB:-?} ✅"
-    else
-      echo "::error::proxy=homeproxy 但 luci-app-homeproxy / sing-box 没同时进 .config"
-      FAIL=1
-    fi
-    if grep -qx 'CONFIG_PACKAGE_luci-app-prism=y' .config; then
-      echo "::warning::proxy=homeproxy 但 luci-app-prism 仍被选中（互斥未生效？）"
-    fi
+  if grep -qx 'CONFIG_PACKAGE_luci-app-prism=y' .config; then
+    echo "代理       : prism（luci-app-prism）✅"
   else
-    echo "::error::未知 proxy 取值: ${PROXY}（只支持 prism / homeproxy）"
+    echo "::error::CONFIG_PACKAGE_luci-app-prism 没进 .config（源码树缺包或依赖被丢弃？）"
+    FAIL=1
+  fi
+  if grep -qx 'CONFIG_PACKAGE_kmod-npu-tun=y' .config; then
+    echo "NPU 加速   : kmod-npu-tun ✅"
+  else
+    echo "::warning::kmod-npu-tun 未进 .config，prism 的 NPU 直通可能不可用"
+  fi
+  if grep -qx 'CONFIG_PACKAGE_luci-app-homeproxy=y' .config; then
+    echo "::error::luci-app-homeproxy 被选中了 —— homeproxy 与 ZWRT 不兼容（开启会断网），必须为 not set"
     FAIL=1
   fi
 else

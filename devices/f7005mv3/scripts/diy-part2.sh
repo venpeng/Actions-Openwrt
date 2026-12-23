@@ -13,7 +13,6 @@
 #   DEVICE                机型（zte_f7005mv3）
 #   EXTRA_PLUGINS         true = 写入 config/extra-packages.config 里的插件
 #                         false = 全部写成 "# CONFIG_x is not set"
-#   PROXY                 代理二选一：prism（默认，支持 NPU 直通）/ homeproxy（+ sing-box）
 #
 # 本脚本负责：
 #   1) 按 extra_plugins 开关把 config/extra-packages.config 逐条写入 .config
@@ -30,13 +29,12 @@ REPO_URL="${REPO_URL:-（未设置）}"
 BRANCH="${BRANCH:-${REPO_BRANCH:-next}}"
 DEVICE="${DEVICE:-zte_f7005mv3}"
 EXTRA_PLUGINS="${EXTRA_PLUGINS:-false}"
-PROXY="${PROXY:-prism}"
 
 CI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EXTRA_FILE="${EXTRA_FILE:-$CI_DIR/../config/extra-packages.config}"
 
 echo "== diy-part2 =="
-echo "机型: ${DEVICE} / 额外插件: ${EXTRA_PLUGINS} / 代理: ${PROXY}"
+echo "机型: ${DEVICE} / 额外插件: ${EXTRA_PLUGINS}"
 
 [ -f .config ] || { echo "::error::当前目录没有 .config（cwd=$(pwd)），gen-config.sh 未先执行？"; exit 1; }
 [ -f "$EXTRA_FILE" ] || { echo "::error::额外插件清单不存在: $EXTRA_FILE"; exit 1; }
@@ -83,31 +81,18 @@ if [ "$EXTRA_PLUGINS" = "true" ]; then
   apply_list "$EXTRA_FILE" on
   echo "✅ 额外插件: 开启（清单 $(grep -cE '^CONFIG_' "$EXTRA_FILE") 项写入 .config）"
 
-  # 代理二选一（proxy 输入，默认 prism）：互斥，另一套连同依赖显式置 n
-  case "$PROXY" in
-    prism)
-      set_config CONFIG_PACKAGE_luci-app-prism y
-      set_config CONFIG_PACKAGE_luci-app-homeproxy n
-      set_config CONFIG_PACKAGE_sing-box n
-      echo "✅ 代理: prism（luci-app-prism；NPU 直通依赖 kmod-npu-tun 由 Kconfig 自动选入）"
-      ;;
-    homeproxy)
-      set_config CONFIG_PACKAGE_luci-app-prism n
-      set_config CONFIG_PACKAGE_luci-app-homeproxy y
-      set_config CONFIG_PACKAGE_sing-box y
-      echo "✅ 代理: homeproxy + sing-box"
-      ;;
-    *)
-      echo "::error::未知 proxy 取值: ${PROXY}（只支持 prism / homeproxy）"
-      exit 1
-      ;;
-  esac
+  # 代理固定 prism（luci-app-prism，支持 NPU 直通）；
+  # homeproxy / sing-box 与 ZWRT 不兼容（开启会断网），显式置 n
+  set_config CONFIG_PACKAGE_luci-app-prism y
+  set_config CONFIG_PACKAGE_luci-app-homeproxy n
+  set_config CONFIG_PACKAGE_sing-box n
+  echo "✅ 代理: prism（luci-app-prism；NPU 直通依赖 kmod-npu-tun 由 Kconfig 自动选入）"
 else
   apply_list "$EXTRA_FILE" off
   set_config CONFIG_PACKAGE_luci-app-prism n
   set_config CONFIG_PACKAGE_luci-app-homeproxy n
   set_config CONFIG_PACKAGE_sing-box n
-  echo "✅ 额外插件: 关闭（清单 $(grep -cE '^CONFIG_' "$EXTRA_FILE") 项全部置为 not set，代理 prism / homeproxy 也一并关闭）"
+  echo "✅ 额外插件: 关闭（清单 $(grep -cE '^CONFIG_' "$EXTRA_FILE") 项全部置为 not set，代理 prism 也一并关闭）"
 fi
 
 # ---------------------------------------------------------------
