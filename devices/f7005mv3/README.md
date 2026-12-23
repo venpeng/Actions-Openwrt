@@ -4,18 +4,19 @@
 
 - 源码：`https://github.com/fxfall/ZWRT`，默认分支 `next`（v4.0 开发线；`master` 为稳定线，可在 Run workflow 里切）
 - 机型：`zte_f7005mv3`（XG-PON ONU，NAND + UBI）
-- 代理：**homeproxy + sing-box**
+- 代理：**prism（默认，支持 NPU 直通）/ homeproxy + sing-box**（`proxy` 下拉二选一）
 - 额外插件：见 `config/extra-packages.config`
 
 ## 怎么用
 
-`Actions` → `Build ZWRT (ZTE F7005MV3)` → `Run workflow`，六个输入：
+`Actions` → `Build ZWRT (ZTE F7005MV3)` → `Run workflow`，七个输入：
 
 | 输入 | 取值 | 说明 |
 | --- | --- | --- |
 | `source_branch` | `next`（默认） / `master` 等 | 上游源码分支（`next` 为 v4.0 开发线，`master` 为稳定线） |
 | `scope` | `firmware`（默认） / `toolchain-only` | 后者只编译 tools + 工具链并保存缓存，不编固件；固件编译总超时时先跑它预热 |
-| `extra_plugins` | `true`（默认） / `false` | 是否编译 `config/extra-packages.config` 里的插件（20 项，已停用 luci-app-prism） |
+| `extra_plugins` | `true`（默认） / `false` | 是否编译 `config/extra-packages.config` 里的插件（18 项） |
+| `proxy` | `prism`（默认） / `homeproxy` | 代理插件二选一：`prism` 编 `luci-app-prism`（支持 NPU 直通，依赖 `kmod-npu-tun`）；`homeproxy` 编 `luci-app-homeproxy` + `sing-box`；两者互斥，另一套置 n |
 | `cache` | `enable`（默认） / `disable` | `disable` = 不读不写缓存，冷编译排障用 |
 | `ccache` | `false`（默认） / `true` | 打开后首次多编一个 ccache，之后 target 侧重编更快 |
 | `upload_release` | `true` / `false` | `false` 只上传 Artifact，不发 Release |
@@ -48,11 +49,11 @@ zstd 后不到 10 KB。
 
 ```
 config/zte.config            基础配置（7539 行，已剥离机型/profile/插件符号）
-config/extra-packages.config      额外插件清单（20 项，按 附加插件选择.txt）
+config/extra-packages.config      额外插件清单（18 项，按 附加插件选择.txt）
 scripts/gen-config.sh          基础配置 + 机型 -> openwrt/.config
 scripts/diy-part1.sh           feeds 更新前钩子（换源 / 追加 feed 等）
-scripts/diy-part2.sh           额外插件 + 其它默认值定制（defconfig 前写入 .config）
-scripts/verify-config.sh       defconfig 后校验：目标/机型/内核/语言/插件/代理
+scripts/diy-part2.sh           额外插件 + 代理二选一 + 其它默认值定制（defconfig 前写入 .config）
+scripts/verify-config.sh       defconfig 后校验：目标/机型/内核/语言/插件/代理二选一/主题
 （缓存助手统一为仓库根 `.github/scripts/openwrt-cache.sh`，本目录不再维护 cache.sh）
 .github/workflows/build-f7005mv3.yml（仓库根）          主流程
 .github/workflows/cache-keepalive.yml（仓库根）     缓存保活（每 3 天）
@@ -69,8 +70,10 @@ scripts/verify-config.sh       defconfig 后校验：目标/机型/内核/语言
    并校验机型真的存在于 `target/linux/zte/image/*.mk`，不存在直接失败
 3. **`diy-part2.sh`**（.config 生成后、`make defconfig` 前）：按 `extra_plugins` 开关把
    `config/extra-packages.config` 逐条写入 `.config`：`true` 写 `=y`，`false` 写
-   `# CONFIG_x is not set`；其它默认值定制（LAN IP、主机名、SSID 等）也写在这里
-4. **`verify-config.sh`**：`defconfig` 后校验目标 / 机型 / 内核 / 语言 / 额外插件 / 主题 / 代理
+   `# CONFIG_x is not set`；再按 `proxy` 在 `prism` / `homeproxy` 之间二选一（互斥，
+   另一套连同 `sing-box` 置 n；`extra_plugins=false` 时代理也一并关闭）；其它默认值定制
+   （LAN IP、主机名、SSID 等）也写在这里
+4. **`verify-config.sh`**：`defconfig` 后校验目标 / 机型 / 内核 / 语言 / 额外插件 / 代理二选一 / 主题
 
 机型符号必须追加而不是留在文件里 —— 否则换机型要改配置；而且 defconfig 会静默丢弃
 源码树里不存在的设备符号、回落到子目标默认机型，编出来是别的机器的固件。

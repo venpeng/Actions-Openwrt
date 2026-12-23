@@ -27,6 +27,14 @@ on:
         options:
           - 'true'
           - 'false'
+      proxy:
+        description: '代理插件二选一：prism（默认，支持 NPU 直通）/ homeproxy（+ sing-box）'
+        required: true
+        default: 'prism'
+        type: choice
+        options:
+          - prism
+          - homeproxy
       cache:
         description: '构建缓存（disable = 冷编译排障）'
         required: true
@@ -78,6 +86,7 @@ env:
   CACHE_ROOT: /workdir/openwrt
   CONFIG_BASE: devices/f7005mv3/config/zte.config
   EXTRA_PLUGINS: ${{ inputs.extra_plugins || 'true' }}
+  PROXY: ${{ inputs.proxy || 'prism' }}
   USE_CACHE: ${{ inputs.cache || 'enable' }}
   BUILD_SCOPE: ${{ github.event.inputs.scope || 'firmware' }}
   USE_CCACHE: ${{ inputs.ccache || 'false' }}
@@ -245,7 +254,7 @@ jobs:
             echo "ccache: off"
           fi
           make defconfig
-          bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/verify-config.sh" "$CACHE_ROOT" "$EXTRA_PLUGINS"
+          bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/verify-config.sh" "$CACHE_ROOT" "$EXTRA_PLUGINS" "$PROXY"
           echo "----------------------------------------"
           echo "配置摘要:"
           grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET)=' .config | sed 's/^/  /'
@@ -376,6 +385,7 @@ jobs:
             echo "机型      : ${DEVICE}（${BOARD}/${SUBTARGET}）"
             echo "内核      : $(grep -m1 '^CONFIG_LINUX_' .config | sed 's/^CONFIG_LINUX_//; s/=y$//; s/_/./g')"
             echo "额外插件  : ${EXTRA_PLUGINS}"
+            echo "代理      : ${PROXY}"
             echo "缓存      : ${USE_CACHE}  精确命中: ${{ steps.cache-restore.outputs.cache-hit }}"
             echo "ccache    : ${USE_CCACHE}"
             echo "构建时间  : $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')"
@@ -405,6 +415,7 @@ jobs:
             ZWRT / ZTE F7005MV3（${{ env.BOARD }}/${{ env.SUBTARGET }}，内核 7.3）
             - 源码: ${{ env.REPO_URL }} @ ${{ env.REPO_BRANCH }}
             - 额外插件: ${{ env.EXTRA_PLUGINS }}
+            - 代理: ${{ env.PROXY }}
             - 缓存: ${{ env.USE_CACHE }}（精确命中 ${{ steps.cache-restore.outputs.cache-hit }}）
           files: ${{ github.workspace }}/firmware/*
           fail_on_unmatched_files: false
