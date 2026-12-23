@@ -1,13 +1,11 @@
 # =============================================================
 # Build ImmortalWrt MT7986 —— 锐捷 X60 / X60 Pro 统一编译流水线
 #
-# 源码由「本仓库的 git 分支」决定，不是下拉框：
-#   分支 padavanonly → padavanonly/immortalwrt-mt798x-6.6
-#   分支 yuzhii0718  → Yuzhii0718/immortalwrt-mt798x-6.6-padavanonly
-#   在 Actions 页面右上角的 "Use workflow from" 选分支，就等于选源码。
-#   两个分支的文件完全一致，改完一个用 git push origin A:B 同步另一个。
+# 仓库只有 main 单分支，源码由 source 下拉决定：
+#   source=padavanonly → padavanonly/immortalwrt-mt798x-6.6
+#   source=yuzhii0718  → Yuzhii0718/immortalwrt-mt798x-6.6-padavanonly
 #
-# 下拉还剩四件事：
+# 下拉还有：
 #   1. 上游源码分支（openwrt-24.10-6.6 等）
 #   2. 机型（X60 / X60 Pro，单机型，一次只出一台固件）
 #   3. 是否编译额外插件（清单：devices/x60/<源码>/config/extra-packages.config）

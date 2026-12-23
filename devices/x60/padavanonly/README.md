@@ -18,12 +18,11 @@
 
 ## 怎么用
 
-`Actions` → `Build ImmortalWrt MT7986` → 右上角 **`Use workflow from`** 选分支（= 选源码）→ `Run workflow`。
-
-选 `padavanonly` 分支就是 padavanonly 源码，选 `yuzhii0718` 分支就是二开源码。表单里只剩六个输入：
+`Actions` → `Build ImmortalWrt MT7986` → `Run workflow`，七个输入（仓库只有 `main` 单分支，源码用下拉选）：
 
 | 输入 | 取值 | 说明 |
 | --- | --- | --- |
+| `source` | `padavanonly`（默认） / `yuzhii0718` | 源码选择：决定读 `devices/x60/<源码>/` 下的配置与脚本，也进缓存 key |
 | `branch` | 默认 `openwrt-24.10-6.6` | **上游**源码分支，不是本仓库分支；填错会在第一步报错并列出可用分支 |
 | `device` | 2 个机型 | X60 或 X60-Pro，单机型，一次只出一台固件 |
 | `extra_plugins` | `true` / `false` | 额外插件开关，清单在 `config/extra-packages.config` |
@@ -39,19 +38,13 @@
 - `*.manifest` —— 包清单，排查「某个插件为什么没进去」用
 
 > 首次运行建议：先跑一次 `scope=toolchain-only` 把工具链缓存建起来（约 25 分钟），
-> 之后再跑 `firmware` 就只编 target 侧，省掉重复的工具链编译。两个分支各有一份缓存，
+> 之后再跑 `firmware` 就只编 target 侧，省掉重复的工具链编译。两种源码各有一份缓存，
 > key 前缀分别是 `wrt-x60-padavanonly-…` 和 `wrt-x60-yuzhii0718-…`（统一脚本生成），互不干扰。
 
-### 改了 workflow 怎么同步到另一个分支
+### 改了 workflow
 
-两个分支内容一样，改完一个直接推过去即可：
-
-```bash
-git checkout padavanonly
-# ...改文件...
-git commit -am "ci: xxx" && git push origin padavanonly
-git push origin padavanonly:yuzhii0718    # 一条命令同步另一个分支
-```
+本仓库只有 `main` 一个分支，两份源码共用同一份 `build-x60.yml`，改完直接提交推送即可，
+不需要同步到别的分支。
 
 ## 目录结构
 
@@ -144,16 +137,6 @@ ttyd / upnp / wechatpush / wol，以及它们的直接依赖。
 | 缓存写不进去（`Cache size exceeded`） | 跑一次 `Cache Clean`，或把前缀填 `wrt-x60-` 全清后重跑 |
 | `make download` 连续 3 次失败 | 上游包地址挂了或被限流，日志里搜 `failed to download`；重跑通常能过 |
 | 编译在 300 分钟超时 | 冷编译的正常边界；先跑 `toolchain-only` 预热工具链 |
-
-## 历史
-
-旧的四个手动 workflow（`openwrt-builder-x60.yml` / `-x60-new` / `-x60-pro` / `-x60-pro-new`）
-已合并到 `openwrt-builder.yml`，原文件仍在 git 历史里可查。
-原来的 `config/x60/.config`、`config/x60-pro/.config` 已清洗成 `config/base.config`。
-
-`master` 分支是拆分前的版本（带 `source` 下拉、可切两份源码）。现在按源码拆成
-`padavanonly` / `yuzhii0718` 两个分支，源码由运行时所在分支决定；切完默认分支后
-`master` 可以删掉，也可以留着当双源码的备用入口（它的 workflow 仍是旧版，能正常跑）。
 
 ## License
 

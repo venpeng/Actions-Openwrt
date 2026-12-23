@@ -4,7 +4,7 @@
 
 源码：**官方**`immortalwrt/immortalwrt`，分支 `openwrt-23.05`，内核 5.15。
 
-> 本目录从独立分支 `acrh17-23.05` 迁入 master；同机型 24.10 版本在 `devices/acrh17/24.10/` + `build-acrh17-2410.yml`，
+> 同机型 24.10 版本在 `devices/acrh17/24.10/` + `build-acrh17-2410.yml`；
 > 两套配置、workflow 各自独立，互不影响。
 
 ## 为什么要带一个内核补丁
