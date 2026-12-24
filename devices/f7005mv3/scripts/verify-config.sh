@@ -162,6 +162,24 @@ else
   echo "调频插件   : 已随额外插件关闭"
 fi
 
+# ---- 5g) NPU 行为审计插件（luci-app-zte-audit + zte-audit 守护进程）----
+if [ "$EXTRA" = "true" ]; then
+  if grep -qx 'CONFIG_PACKAGE_luci-app-zte-audit=y' .config; then
+    echo "行为审计   : luci-app-zte-audit ✅"
+  else
+    echo "::error::CONFIG_PACKAGE_luci-app-zte-audit 没进 .config（源码树缺包或依赖被丢弃？）"
+    FAIL=1
+  fi
+  if grep -qx 'CONFIG_PACKAGE_zte-audit=y' .config; then
+    echo "审计守护   : zte-audit ✅"
+  else
+    echo "::error::CONFIG_PACKAGE_zte-audit 没进 .config（审计守护进程未编译，界面不可用）"
+    FAIL=1
+  fi
+else
+  echo "行为审计   : 已随额外插件关闭"
+fi
+
 # ---- 7) 体积粗估（rootfs 包清单行数，仅参考）----
 echo "包配置行数 : $(grep -c '^CONFIG_PACKAGE_.*=y' .config)"
 
