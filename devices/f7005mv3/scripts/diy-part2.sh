@@ -91,14 +91,14 @@ if [ "$EXTRA_PLUGINS" = "true" ]; then
   set_config CONFIG_PACKAGE_sing-box n
   echo "✅ 代理: prism（luci-app-prism；NPU 直通依赖 kmod-npu-tun 由 Kconfig 自动选入）"
 
-  # Prism 内核（mihomo + sing-box）：默认不内置，启动后在线安装；
-  # prism_cores=true 时把 workflow 预先下载并生成好的 prism-cores 包编进固件
+  # Prism 内核（mihomo + sing-box）：prism_cores=true（workflow 默认）时
+  # 把预先下载并生成好的 prism-cores 包编进固件；false 则启动后在 prism 界面在线安装
   if [ "$PRISM_CORES" = "true" ]; then
     set_config CONFIG_PACKAGE_prism-cores y
     echo "✅ Prism 内核: 已内置 mihomo + sing-box（prism-cores，无需路由器在线下载）"
   else
     set_config CONFIG_PACKAGE_prism-cores n
-    echo "✅ Prism 内核: 不内置（默认，启动后在 prism 界面在线安装）"
+    echo "✅ Prism 内核: 不内置（启动后在 prism 界面在线安装）"
   fi
 else
   apply_list "$EXTRA_FILE" off
