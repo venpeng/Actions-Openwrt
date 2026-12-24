@@ -150,6 +150,18 @@ else
   echo "Prism 内核 : 未内置（默认，启动后在 prism 界面在线安装）"
 fi
 
+# ---- 5f) 硬件调频插件（luci-app-zte-oc；默认关闭，仅提供手动调频入口）----
+if [ "$EXTRA" = "true" ]; then
+  if grep -qx 'CONFIG_PACKAGE_luci-app-zte-oc=y' .config; then
+    echo "调频插件   : luci-app-zte-oc ✅（默认未启用）"
+  else
+    echo "::error::CONFIG_PACKAGE_luci-app-zte-oc 没进 .config（源码树缺包或依赖被丢弃？）"
+    FAIL=1
+  fi
+else
+  echo "调频插件   : 已随额外插件关闭"
+fi
+
 # ---- 7) 体积粗估（rootfs 包清单行数，仅参考）----
 echo "包配置行数 : $(grep -c '^CONFIG_PACKAGE_.*=y' .config)"
 

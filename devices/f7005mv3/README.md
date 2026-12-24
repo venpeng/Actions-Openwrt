@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | `source_branch` | `next`（默认） / `master` 等 | 上游源码分支（`next` 为 v4.0 开发线，`master` 为稳定线） |
 | `scope` | `firmware`（默认） / `toolchain-only` | 后者只编译 tools + 工具链并保存缓存，不编固件；固件编译总超时时先跑它预热 |
-| `extra_plugins` | `true`（默认） / `false` | 是否编译 `config/extra-packages.config` 里的插件（18 项，另固定编译 `luci-app-prism`） |
+| `extra_plugins` | `true`（默认） / `false` | 是否编译 `config/extra-packages.config` 里的插件（19 项，另固定编译 `luci-app-prism`，含 `luci-app-zte-oc` 调频插件） |
 | `prism_cores` | `true`（默认） / `false` | 是否把 Prism 的 mihomo + sing-box 内核（NPU 版 Release）预先打进固件；开启后约 +40MB，且需 `extra_plugins=true` |
 | `cache` | `enable`（默认） / `disable` | `disable` = 不读不写缓存，冷编译排障用 |
 | `ccache` | `false`（默认） / `true` | 打开后首次多编一个 ccache，之后 target 侧重编更快 |
@@ -49,7 +49,7 @@ zstd 后不到 10 KB。
 
 ```
 config/zte.config            基础配置（7539 行，已剥离机型/profile/插件符号）
-config/extra-packages.config      额外插件清单（18 项，按 附加插件选择.txt）
+config/extra-packages.config      额外插件清单（19 项，按 附加插件选择.txt）
 scripts/gen-config.sh          基础配置 + 机型 -> openwrt/.config
 scripts/diy-part1.sh           feeds 更新前钩子（换源 / 追加 feed 等）
 scripts/diy-part2.sh           额外插件 + 固定 prism 代理 + Prism 内核开关 + 其它默认值定制（defconfig 前写入 .config）
