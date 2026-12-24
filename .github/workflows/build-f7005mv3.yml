@@ -28,7 +28,7 @@ on:
           - 'true'
           - 'false'
       prism_cores:
-        description: '内置 Prism 内核 mihomo + sing-box（NPU 版 Release，固件约 +40MB；需 extra_plugins=true）'
+        description: '内置 Prism 内核 mihomo + sing-box（需 extra_plugins=true）'
         required: true
         default: 'true'
         type: choice
@@ -403,7 +403,9 @@ jobs:
             echo "内核      : $(grep -m1 '^CONFIG_LINUX_' .config | sed 's/^CONFIG_LINUX_//; s/=y$//; s/_/./g')"
             echo "额外插件  : ${EXTRA_PLUGINS}"
             echo "代理      : prism（luci-app-prism）"
-            echo "Prism内核 : ${PRISM_CORES}（mihomo ${PRISM_MIHOMO_TAG:-未内置} / sing-box ${PRISM_SINGBOX_TAG:-未内置}）"
+            echo "Prism内核 : ${PRISM_CORES}"
+            echo "  mihomo  : ${PRISM_MIHOMO_TAG:-未内置}"
+            echo "  sing-box: ${PRISM_SINGBOX_TAG:-未内置}"
             echo "缓存      : ${USE_CACHE}  精确命中: ${{ steps.cache-restore.outputs.cache-hit }}"
             echo "ccache    : ${USE_CCACHE}"
             echo "构建时间  : $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')"
