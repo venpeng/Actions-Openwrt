@@ -7,7 +7,7 @@ LuCI ---> Applications ---> luci-app-ddns   #动态域名 DNS
 
 # [已停用] LuCI ---> Applications ---> luci-app-homeproxy #HomeProxy代理（与 ZWRT 不兼容，开启会断网）
 
-LuCI ---> Applications ---> luci-app-prism #Prism代理（固定编译）
+LuCI ---> Applications ---> luci-app-prism #Prism代理（含它自动内置 mihomo + sing-box 内核）
 
 LuCI ---> Applications ---> luci-app-rtp2httpd  #IPTV组播转单播
 

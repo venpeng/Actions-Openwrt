@@ -113,12 +113,14 @@ if [ -f target/linux/zte/image/pon-onus.mk ]; then
   fi
 fi
 
-# ---- 5d) 代理固定 prism（luci-app-prism）；homeproxy 与 ZWRT 不兼容已停用 ----
-if [ "$EXTRA" = "true" ]; then
+# ---- 5d) 代理：清单包含 luci-app-prism 才编 prism；homeproxy 与 ZWRT 不兼容已停用 ----
+PRISM_ENABLED=0
+if [ "$EXTRA" = "true" ] && grep -qE '^CONFIG_PACKAGE_luci-app-prism=y' "$EXTRA_FILE"; then
+  PRISM_ENABLED=1
   if grep -qx 'CONFIG_PACKAGE_luci-app-prism=y' .config; then
     echo "代理       : prism（luci-app-prism）✅"
   else
-    echo "::error::CONFIG_PACKAGE_luci-app-prism 没进 .config（源码树缺包或依赖被丢弃？）"
+    echo "::error::清单包含 luci-app-prism，但 CONFIG_PACKAGE_luci-app-prism 没进 .config（源码树缺包或依赖被丢弃？）"
     FAIL=1
   fi
   if grep -qx 'CONFIG_PACKAGE_kmod-npu-tun=y' .config; then
@@ -126,21 +128,30 @@ if [ "$EXTRA" = "true" ]; then
   else
     echo "::warning::kmod-npu-tun 未进 .config，prism 的 NPU 直通可能不可用"
   fi
-  if grep -qx 'CONFIG_PACKAGE_luci-app-homeproxy=y' .config; then
-    echo "::error::luci-app-homeproxy 被选中了 —— homeproxy 与 ZWRT 不兼容（开启会断网），必须为 not set"
-    FAIL=1
-  fi
+elif [ "$EXTRA" = "true" ]; then
+  echo "代理       : 清单未包含 luci-app-prism（不编 prism，也不内置内核）"
 else
   echo "代理       : 已随额外插件关闭"
 fi
+if [ "$EXTRA" = "true" ] && grep -qx 'CONFIG_PACKAGE_luci-app-homeproxy=y' .config; then
+  echo "::error::luci-app-homeproxy 被选中了 —— homeproxy 与 ZWRT 不兼容（开启会断网），必须为 not set"
+  FAIL=1
+fi
 
-# ---- 5e) Prism 内核（prism-cores：内置 mihomo + sing-box，随 extra_plugins 固定编译）----
-if [ "$EXTRA" = "true" ]; then
+# ---- 5e) Prism 内核（prism-cores）：清单包含 luci-app-prism 时自动内置 mihomo + sing-box ----
+if [ "$PRISM_ENABLED" = "1" ]; then
   if grep -qx 'CONFIG_PACKAGE_prism-cores=y' .config; then
     echo "Prism 内核 : 已内置 mihomo + sing-box（prism-cores）✅"
   else
     echo "::error::CONFIG_PACKAGE_prism-cores 没进 .config（package/fxfall/prism-cores 缺失、依赖 luci-app-prism 被丢弃，或 Fetch Prism cores 步骤未执行）"
     FAIL=1
+  fi
+elif [ "$EXTRA" = "true" ]; then
+  if grep -qx 'CONFIG_PACKAGE_prism-cores=y' .config; then
+    echo "::error::清单未包含 luci-app-prism，但 CONFIG_PACKAGE_prism-cores=y 仍被编入（应随 prism 关闭）"
+    FAIL=1
+  else
+    echo "Prism 内核 : 未启用（清单未包含 luci-app-prism）"
   fi
 else
   echo "Prism 内核 : 已随额外插件关闭"

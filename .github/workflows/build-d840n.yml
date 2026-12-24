@@ -154,13 +154,25 @@ jobs:
           mkdir -p .ccache
 
       # ---------------------------------------------------------------
-      # 固定：extra_plugins=true 时把 Prism 的 mihomo + sing-box 内核直接打进固件
+      # 插件清单包含 luci-app-prism 时：自动把 Prism 的 mihomo + sing-box 内核打进固件
       #   从 ZWRT prism 在线安装用的同一批 NPU 版 Release 下载（linux-arm64 .gz），
       #   校验 SHA256 后解压，在源码树里生成 package/fxfall/prism-cores 包
       # ---------------------------------------------------------------
+      - name: Detect Prism plugin
+        id: prism-detect
+        if: env.EXTRA_PLUGINS == 'true'
+        run: |
+          EXTRA_FILE="$GITHUB_WORKSPACE/devices/d840n/config/extra-packages.config"
+          if grep -qE '^CONFIG_PACKAGE_luci-app-prism=y' "$EXTRA_FILE"; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "插件清单包含 luci-app-prism：将内置 Prism 内核"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "插件清单不含 luci-app-prism：跳过 Prism 内核"
+          fi
       - name: Fetch Prism cores (mihomo + sing-box)
         id: prism-cores
-        if: env.EXTRA_PLUGINS == 'true'
+        if: env.EXTRA_PLUGINS == 'true' && steps.prism-detect.outputs.enabled == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

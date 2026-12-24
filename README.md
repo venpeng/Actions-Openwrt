@@ -140,7 +140,7 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 
 ## 约定
 
-- 基础配置里只放平台必需包；可开关的插件放 `extra-packages.config`，由 `extra_plugins` 输入控制（`pt1500-h01` 按新上游方式直接维护 `config/rtl9617c.config`）；F7005MV3 / SK-D840N 固定编译 `luci-app-prism`（支持 NPU 直通），`homeproxy` / `sing-box` 已停用（与 ZWRT 不兼容，开启会断网）；`extra_plugins=true` 时固定把 mihomo + sing-box 内核（`prism-cores`）随固件内置，免去路由器启动后在线下载
+- 基础配置里只放平台必需包；可开关的插件放 `extra-packages.config`，由 `extra_plugins` 输入控制（`pt1500-h01` 按新上游方式直接维护 `config/rtl9617c.config`）；F7005MV3 / SK-D840N 把 `luci-app-prism`（支持 NPU 直通）放进 `extra-packages.config`：清单包含它时，workflow 自动把 mihomo + sing-box 内核（`prism-cores`）随固件内置，免去路由器启动后在线下载；`homeproxy` / `sing-box` 已停用（与 ZWRT 不兼容，开启会断网）
 - 机型符号（`CONFIG_TARGET_*_DEVICE_*`）由 workflow 在 defconfig 前统一锁定追加
 - 产物文件名保持上游默认（不加时间戳），Release 固定 tag 滚动覆盖
 - 每次构建把实际生效的 `.config`、`build-info.txt`（源码全 SHA + feeds commit）放进产物，便于复现

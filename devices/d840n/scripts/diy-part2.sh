@@ -82,16 +82,19 @@ if [ "$EXTRA_PLUGINS" = "true" ]; then
   apply_list "$EXTRA_FILE" on
   echo "✅ 额外插件: 开启（清单 $(grep -cE '^CONFIG_' "$EXTRA_FILE") 项写入 .config）"
 
-  # 代理固定 prism（luci-app-prism，支持 NPU 直通）；
-  # homeproxy / sing-box 与 ZWRT 不兼容（开启会断网），显式置 n
-  set_config CONFIG_PACKAGE_luci-app-prism y
+  # 代理：prism 由清单控制（清单包含 luci-app-prism 才编 prism，并自动内置 mihomo + sing-box 内核）；
+  # homeproxy / sing-box 与 ZWRT 不兼容（开启会断网），始终显式置 n
   set_config CONFIG_PACKAGE_luci-app-homeproxy n
   set_config CONFIG_PACKAGE_sing-box n
-  echo "✅ 代理: prism（luci-app-prism；NPU 直通依赖 kmod-npu-tun 由 Kconfig 自动选入）"
-
-  # Prism 内核（mihomo + sing-box）：workflow 已预先下载并生成 prism-cores 包，固定编进固件
-  set_config CONFIG_PACKAGE_prism-cores y
-  echo "✅ Prism 内核: 已内置 mihomo + sing-box（prism-cores，无需路由器在线下载）"
+  if grep -qE '^CONFIG_PACKAGE_luci-app-prism=y' "$EXTRA_FILE"; then
+    set_config CONFIG_PACKAGE_prism-cores y
+    echo "✅ 代理: prism（luci-app-prism；NPU 直通依赖 kmod-npu-tun 由 Kconfig 自动选入）"
+    echo "✅ Prism 内核: 已内置 mihomo + sing-box（prism-cores，无需路由器在线下载）"
+  else
+    set_config CONFIG_PACKAGE_luci-app-prism n
+    set_config CONFIG_PACKAGE_prism-cores n
+    echo "ℹ️ 代理: 插件清单未包含 luci-app-prism（不编 prism，也不内置 Prism 内核）"
+  fi
 else
   apply_list "$EXTRA_FILE" off
   set_config CONFIG_PACKAGE_luci-app-prism n
