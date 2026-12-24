@@ -97,8 +97,8 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 | `build-x60.yml` | `source`（padavanonly / yuzhii0718）、`branch`、`device`（X60 / X60-Pro）、`extra_plugins`、`scope`、`cache`、`upload_release` |
 | `build-acrh17-2410.yml` | `scope`（firmware / toolchain-only）、`extra_plugins`、`upload_release` |
 | `build-acrh17-2305.yml` | `scope`（firmware / toolchain-only）、`extra_plugins`、`upload_release` |
-| `build-f7005mv3.yml` | `scope`（firmware / toolchain-only）、`source_branch`（默认 next）、`extra_plugins`、`cache`、`ccache`、`upload_release` |
-| `build-d840n.yml` | `scope`（firmware / toolchain-only）、`source_branch`（默认 next）、`extra_plugins`、`cache`、`ccache`、`upload_release` |
+| `build-f7005mv3.yml` | `scope`（firmware / toolchain-only）、`source_branch`（默认 next）、`extra_plugins`、`prism_cores`（默认 true，内置 mihomo + sing-box 内核）、`cache`、`ccache`、`upload_release` |
+| `build-d840n.yml` | `scope`（firmware / toolchain-only）、`source_branch`（默认 next）、`extra_plugins`、`prism_cores`（默认 true，内置 mihomo + sing-box 内核）、`cache`、`ccache`、`upload_release` |
 | `build-pt1500-h01.yml` | `scope`（firmware / toolchain-only）、`branch`（默认 master）、`upload_release`、`reuse_toolchain`（源码固定 `crysister/rtl9617c-immortalwrt`，机型固定 `youhua_pt1500_h01_2p5g`，配置固定 `config/rtl9617c.config`） |
 | `build-040g-md.yml` | `branch`（默认 master）、`extra_plugins`、`scope`、`prebuilt_host`、`ignore_cache`、`upload_release`、加密加速开关（机型固定 `nokia_xg-040g-md-ubi` / `an7581`，无需选 source/soc/profile） |
 | `cache-clean.yml` | `mode`（list / rollover / prefix / all）、`prefix` |
@@ -140,7 +140,7 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 
 ## 约定
 
-- 基础配置里只放平台必需包；可开关的插件放 `extra-packages.config`，由 `extra_plugins` 输入控制（`pt1500-h01` 按新上游方式直接维护 `config/rtl9617c.config`）；F7005MV3 / SK-D840N 固定编译 `luci-app-prism`（支持 NPU 直通），`homeproxy` / `sing-box` 已停用（与 ZWRT 不兼容，开启会断网）
+- 基础配置里只放平台必需包；可开关的插件放 `extra-packages.config`，由 `extra_plugins` 输入控制（`pt1500-h01` 按新上游方式直接维护 `config/rtl9617c.config`）；F7005MV3 / SK-D840N 固定编译 `luci-app-prism`（支持 NPU 直通），`homeproxy` / `sing-box` 已停用（与 ZWRT 不兼容，开启会断网）；`prism_cores`（默认 `true`）可把 mihomo + sing-box 内核随固件内置，免去路由器启动后在线下载
 - 机型符号（`CONFIG_TARGET_*_DEVICE_*`）由 workflow 在 defconfig 前统一锁定追加
 - 产物文件名保持上游默认（不加时间戳），Release 固定 tag 滚动覆盖
 - 每次构建把实际生效的 `.config`、`build-info.txt`（源码全 SHA + feeds commit）放进产物，便于复现

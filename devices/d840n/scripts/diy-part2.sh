@@ -13,6 +13,8 @@
 #   DEVICE                机型（skyworth_sk-d840n）
 #   EXTRA_PLUGINS         true = 写入 config/extra-packages.config 里的插件
 #                         false = 全部写成 "# CONFIG_x is not set"
+#   PRISM_CORES           true = 额外编译 prism-cores 包（内置 mihomo + sing-box 内核）
+#                         false = 不内置，启动后在 prism 界面在线安装（默认）
 #
 # 本脚本负责：
 #   1) 按 extra_plugins 开关把 config/extra-packages.config 逐条写入 .config
@@ -29,6 +31,7 @@ REPO_URL="${REPO_URL:-（未设置）}"
 BRANCH="${BRANCH:-${REPO_BRANCH:-next}}"
 DEVICE="${DEVICE:-skyworth_sk-d840n}"
 EXTRA_PLUGINS="${EXTRA_PLUGINS:-false}"
+PRISM_CORES="${PRISM_CORES:-false}"
 
 CI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EXTRA_FILE="${EXTRA_FILE:-$CI_DIR/../config/extra-packages.config}"
@@ -87,12 +90,26 @@ if [ "$EXTRA_PLUGINS" = "true" ]; then
   set_config CONFIG_PACKAGE_luci-app-homeproxy n
   set_config CONFIG_PACKAGE_sing-box n
   echo "✅ 代理: prism（luci-app-prism；NPU 直通依赖 kmod-npu-tun 由 Kconfig 自动选入）"
+
+  # Prism 内核（mihomo + sing-box）：默认不内置，启动后在线安装；
+  # prism_cores=true 时把 workflow 预先下载并生成好的 prism-cores 包编进固件
+  if [ "$PRISM_CORES" = "true" ]; then
+    set_config CONFIG_PACKAGE_prism-cores y
+    echo "✅ Prism 内核: 已内置 mihomo + sing-box（prism-cores，无需路由器在线下载）"
+  else
+    set_config CONFIG_PACKAGE_prism-cores n
+    echo "✅ Prism 内核: 不内置（默认，启动后在 prism 界面在线安装）"
+  fi
 else
   apply_list "$EXTRA_FILE" off
   set_config CONFIG_PACKAGE_luci-app-prism n
   set_config CONFIG_PACKAGE_luci-app-homeproxy n
   set_config CONFIG_PACKAGE_sing-box n
+  set_config CONFIG_PACKAGE_prism-cores n
   echo "✅ 额外插件: 关闭（清单 $(grep -cE '^CONFIG_' "$EXTRA_FILE") 项全部置为 not set，代理 prism 也一并关闭）"
+  if [ "$PRISM_CORES" = "true" ]; then
+    echo "::warning::prism_cores=true 但 extra_plugins=false（prism 已关闭），内核不会内置"
+  fi
 fi
 
 # ---------------------------------------------------------------

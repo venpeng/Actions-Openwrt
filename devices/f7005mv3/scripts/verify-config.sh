@@ -6,7 +6,7 @@
 #   defconfig 会静默丢弃源码树里不存在的符号 —— 机型选错、feeds 没装全、
 #   插件名写错，全都表现为「编译成功但固件里没有」。
 #
-# 用法: verify-config.sh <openwrt目录> <extra_plugins:true|false>
+# 用法: verify-config.sh <openwrt目录> <extra_plugins:true|false> [prism_cores:true|false]
 # 硬失败：板型不对、机型符号没选上
 # 软提示：额外插件缺失（只 warning，不阻断）
 # =============================================================
@@ -15,6 +15,7 @@ set -uo pipefail
 
 OW="${1:-.}"
 EXTRA="${2:-false}"
+CORES="${3:-false}"
 
 CI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EXTRA_FILE="${EXTRA_FILE:-$CI_DIR/../config/extra-packages.config}"
@@ -132,6 +133,21 @@ if [ "$EXTRA" = "true" ]; then
   fi
 else
   echo "代理       : 已随额外插件关闭"
+fi
+
+# ---- 5e) Prism 内核（prism-cores：内置 mihomo + sing-box）----
+if [ "$CORES" = "true" ]; then
+  if [ "$EXTRA" != "true" ]; then
+    echo "::error::prism_cores=true 依赖 extra_plugins=true（prism 开启），当前 extra_plugins=${EXTRA}"
+    FAIL=1
+  elif grep -qx 'CONFIG_PACKAGE_prism-cores=y' .config; then
+    echo "Prism 内核 : 已内置 mihomo + sing-box（prism-cores）✅"
+  else
+    echo "::error::CONFIG_PACKAGE_prism-cores 没进 .config（package/fxfall/prism-cores 缺失、依赖 luci-app-prism 被丢弃，或 Fetch Prism cores 步骤未执行）"
+    FAIL=1
+  fi
+else
+  echo "Prism 内核 : 未内置（默认，启动后在 prism 界面在线安装）"
 fi
 
 # ---- 7) 体积粗估（rootfs 包清单行数，仅参考）----
