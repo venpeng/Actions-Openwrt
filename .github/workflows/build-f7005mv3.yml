@@ -27,14 +27,6 @@ on:
         options:
           - 'true'
           - 'false'
-      prism_cores:
-        description: '内置 Prism 内核 mihomo + sing-box（需 extra_plugins=true）'
-        required: true
-        default: 'true'
-        type: choice
-        options:
-          - 'true'
-          - 'false'
       cache:
         description: '构建缓存（disable = 冷编译排障）'
         required: true
@@ -86,7 +78,6 @@ env:
   CACHE_ROOT: /workdir/openwrt
   CONFIG_BASE: devices/f7005mv3/config/zte.config
   EXTRA_PLUGINS: ${{ inputs.extra_plugins || 'true' }}
-  PRISM_CORES: ${{ inputs.prism_cores || 'true' }}
   USE_CACHE: ${{ inputs.cache || 'enable' }}
   BUILD_SCOPE: ${{ github.event.inputs.scope || 'firmware' }}
   USE_CCACHE: ${{ inputs.ccache || 'false' }}
@@ -160,13 +151,13 @@ jobs:
           mkdir -p .ccache
 
       # ---------------------------------------------------------------
-      # 可选：把 Prism 的 mihomo + sing-box 内核直接打进固件
+      # 固定：extra_plugins=true 时把 Prism 的 mihomo + sing-box 内核直接打进固件
       #   从 ZWRT prism 在线安装用的同一批 NPU 版 Release 下载（linux-arm64 .gz），
       #   校验 SHA256 后解压，在源码树里生成 package/fxfall/prism-cores 包
       # ---------------------------------------------------------------
       - name: Fetch Prism cores (mihomo + sing-box)
         id: prism-cores
-        if: env.PRISM_CORES == 'true' && env.EXTRA_PLUGINS == 'true'
+        if: env.EXTRA_PLUGINS == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -268,7 +259,7 @@ jobs:
             echo "ccache: off"
           fi
           make defconfig
-          bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/verify-config.sh" "$CACHE_ROOT" "$EXTRA_PLUGINS" "$PRISM_CORES"
+          bash "$GITHUB_WORKSPACE/devices/f7005mv3/scripts/verify-config.sh" "$CACHE_ROOT" "$EXTRA_PLUGINS"
           echo "----------------------------------------"
           echo "配置摘要:"
           grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET)=' .config | sed 's/^/  /'
@@ -403,7 +394,7 @@ jobs:
             echo "内核      : $(grep -m1 '^CONFIG_LINUX_' .config | sed 's/^CONFIG_LINUX_//; s/=y$//; s/_/./g')"
             echo "额外插件  : ${EXTRA_PLUGINS}"
             echo "代理      : prism（luci-app-prism）"
-            echo "Prism内核 : ${PRISM_CORES}（mihomo ${PRISM_MIHOMO_TAG:-未内置} / sing-box ${PRISM_SINGBOX_TAG:-未内置}）"
+            echo "Prism内核 : mihomo ${PRISM_MIHOMO_TAG:-未内置} / sing-box ${PRISM_SINGBOX_TAG:-未内置}"
             echo "缓存      : ${USE_CACHE}  精确命中: ${{ steps.cache-restore.outputs.cache-hit }}"
             echo "ccache    : ${USE_CCACHE}"
             echo "构建时间  : $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')"
@@ -434,7 +425,7 @@ jobs:
             - 源码: ${{ env.REPO_URL }} @ ${{ env.REPO_BRANCH }}
             - 额外插件: ${{ env.EXTRA_PLUGINS }}
             - 代理: prism（luci-app-prism）
-            - Prism 内核: ${{ env.PRISM_CORES }}（mihomo ${{ steps.prism-cores.outputs.mihomo_tag || '未内置' }} / sing-box ${{ steps.prism-cores.outputs.singbox_tag || '未内置' }}）
+            - Prism 内核: mihomo ${{ steps.prism-cores.outputs.mihomo_tag || '未内置' }} / sing-box ${{ steps.prism-cores.outputs.singbox_tag || '未内置' }}
             - 缓存: ${{ env.USE_CACHE }}（精确命中 ${{ steps.cache-restore.outputs.cache-hit }}）
           files: ${{ github.workspace }}/firmware/*
           fail_on_unmatched_files: false

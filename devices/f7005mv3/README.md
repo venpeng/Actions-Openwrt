@@ -9,14 +9,13 @@
 
 ## 怎么用
 
-`Actions` → `Build ZWRT (ZTE F7005MV3)` → `Run workflow`，七个输入：
+`Actions` → `Build ZWRT (ZTE F7005MV3)` → `Run workflow`，六个输入：
 
 | 输入 | 取值 | 说明 |
 | --- | --- | --- |
 | `source_branch` | `next`（默认） / `master` 等 | 上游源码分支（`next` 为 v4.0 开发线，`master` 为稳定线） |
 | `scope` | `firmware`（默认） / `toolchain-only` | 后者只编译 tools + 工具链并保存缓存，不编固件；固件编译总超时时先跑它预热 |
 | `extra_plugins` | `true`（默认） / `false` | 是否编译 `config/extra-packages.config` 里的插件（21 项，另固定编译 `luci-app-prism`，含 `luci-app-zte-oc` 调频插件、`luci-app-zte-audit` 行为审计） |
-| `prism_cores` | `true`（默认） / `false` | 是否把 Prism 的 mihomo + sing-box 内核（NPU 版 Release）预先打进固件；开启后约 +40MB，且需 `extra_plugins=true` |
 | `cache` | `enable`（默认） / `disable` | `disable` = 不读不写缓存，冷编译排障用 |
 | `ccache` | `false`（默认） / `true` | 打开后首次多编一个 ccache，之后 target 侧重编更快 |
 | `upload_release` | `true` / `false` | `false` 只上传 Artifact，不发 Release |
@@ -52,7 +51,7 @@ config/zte.config            基础配置（7539 行，已剥离机型/profile/�
 config/extra-packages.config      额外插件清单（21 项，按 附加插件选择.txt）
 scripts/gen-config.sh          基础配置 + 机型 -> openwrt/.config
 scripts/diy-part1.sh           feeds 更新前钩子（换源 / 追加 feed 等）
-scripts/diy-part2.sh           额外插件 + 固定 prism 代理 + Prism 内核开关 + 其它默认值定制（defconfig 前写入 .config）
+scripts/diy-part2.sh           额外插件 + 固定 prism 代理 + Prism 内核 + 其它默认值定制（defconfig 前写入 .config）
 scripts/verify-config.sh       defconfig 后校验：目标/机型/内核/语言/插件/代理（prism）/Prism 内核/主题
 （缓存助手统一为仓库根 `.github/scripts/openwrt-cache.sh`，本目录不再维护 cache.sh）
 .github/workflows/build-f7005mv3.yml（仓库根）          主流程
@@ -72,17 +71,17 @@ scripts/verify-config.sh       defconfig 后校验：目标/机型/内核/语言
    `config/extra-packages.config` 逐条写入 `.config`：`true` 写 `=y`，`false` 写
    `# CONFIG_x is not set`；`extra_plugins=true` 时固定写 `luci-app-prism=y`，并把
    `luci-app-homeproxy` / `sing-box` 置 n（homeproxy 与 ZWRT 不兼容，开启会断网）；
-   `extra_plugins=false` 时连同 prism 一并关闭；`prism_cores=true` 时写
-   `CONFIG_PACKAGE_prism-cores=y`（默认 n，启动后在 prism 界面在线安装内核）；
+   `extra_plugins=false` 时连同 prism 一并关闭；`extra_plugins=true` 时固定写
+   `CONFIG_PACKAGE_prism-cores=y`（mihomo + sing-box 内核随固件内置，无需在界面上在线安装）；
    其它默认值定制（LAN IP、主机名、SSID 等）也写在这里
 4. **`verify-config.sh`**：`defconfig` 后校验目标 / 机型 / 内核 / 语言 / 额外插件 / 代理（prism）/ Prism 内核 / 主题
 
-> **`prism_cores=true` 时内核从哪来**：workflow 的 `Fetch Prism cores` 步骤调用
+> **内核从哪来**：workflow 的 `Fetch Prism cores` 步骤（`extra_plugins=true` 时固定执行）调用
 > `.github/scripts/fetch-prism-cores.sh`，从 prism 在线安装所用的同一批 NPU 版 Release
 > （`v62p7w24s9-pixel/mihomo-zte`、`v62p7w24s9-pixel/sing-box-zte`）下载 `linux-arm64` `.gz`，
 > 按 `SHA256SUMS` 校验并解压，在源码树生成最小包 `package/fxfall/prism-cores`，
 > 安装到 `/etc/prism/core/mihomo` 与 `/etc/prism/core/sing-box`，路由器无需再联网下载。
-> 关闭（`prism_cores=false`）时不会生成该包，行为与之前一致。
+> `extra_plugins=false`（prism 关闭）时不会生成该包。
 
 机型符号必须追加而不是留在文件里 —— 否则换机型要改配置；而且 defconfig 会静默丢弃
 源码树里不存在的设备符号、回落到子目标默认机型，编出来是别的机器的固件。
