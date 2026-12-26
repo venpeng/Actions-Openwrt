@@ -33,6 +33,7 @@
 | `scope` | `firmware` / `toolchain-only` | 后者只建工具链缓存，不出固件、不发 Release |
 | `prebuilt_host` | `true`（默认）/ `false` | `true` 用 runner 的 Go/Rust/LLVM，快 1.5~2.5 小时；`false` 全部从源码编，产物可复现 |
 | `ignore_cache` | `false` / `true` | 跳过缓存恢复强制重编（仍会存新一代） |
+| `ccache` | `false`（默认）/ `true` | 打开 ccache 对象缓存（首次多编一个 ccache，之后 target 侧重编更快）；设 `CCACHE_COMPILERCHECK=content`、`CCACHE_SLOPPINESS=file_macro,locale,time_macros`、上限 2G，编译后输出 `ccache -s` 命中统计。启用时 `.config` 直接追加 `CONFIG_CCACHE=y`（本流程 defconfig 之后不再重跑，不涉及 `CONFIG_DEVEL` 依赖） |
 | `upload_release` | `true`（默认）/ `false` | `false` 只留 Artifact |
 | `opt_arm64ce` / `opt_chacha` / `opt_eip93` | 默认 `1` / `1` / `0` | 加密加速，见文末 |
 | `extra_plugins` | `true`（默认）/ `false` | 额外插件。清单在 `config/extra-packages.config`：开=逐条写入，关=逐条写成 `not set` |

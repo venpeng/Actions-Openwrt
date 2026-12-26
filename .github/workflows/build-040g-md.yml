@@ -26,7 +26,7 @@ env:
   UPLOAD_FIRMWARE: true
   UPLOAD_RELEASE: ${{ github.event.inputs.upload_release || 'true' }}
   USE_DL_CACHE: true
-  USE_CCACHE: false
+  USE_CCACHE: ${{ github.event.inputs.ccache || 'false' }}
   CCACHE_MAXSIZE: 2G
   PREBUILT_HOST: ${{ github.event.inputs.prebuilt_host == 'false' && 'false' || 'true' }}
   HOST_MODE: ${{ github.event.inputs.prebuilt_host == 'false' && 'source' || 'prebuilt' }}
@@ -100,6 +100,14 @@ on:
       ignore_cache:
         description: '忽略构建缓存强制重编（跳过一次恢复，仍会存新一代）'
         required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+      ccache:
+        description: 'ccache（首次多编一个 ccache，之后 target 侧重编更快；上限 2G）'
+        required: true
         default: 'false'
         type: choice
         options:
@@ -877,6 +885,13 @@ jobs:
             echo "ccache: 已关闭"
           elif [ -x staging_dir/host/bin/ccache ]; then
             echo "ccache: 已启用 ($(staging_dir/host/bin/ccache --version | head -1))"
+            # 工具链重建/换缓存后 gcc 时间戳会变：默认按 mtime 校验会让整批缓存失效，
+            # 改成按编译器内容哈希；MAXSIZE 由 workflow env 的 CCACHE_MAXSIZE 提供
+            {
+              echo "CCACHE_COMPILERCHECK=content"
+              echo "CCACHE_SLOPPINESS=file_macro,locale,time_macros"
+            } >> "$GITHUB_ENV"
+            echo "ccache env: compilercheck=content / sloppiness=file_macro,locale,time_macros / maxsize=${CCACHE_MAXSIZE:-2G}"
           else
             echo "::warning::ccache 二进制仍缺失，强制关闭"
             sed -i 's/^CONFIG_CCACHE=y/# CONFIG_CCACHE is not set/' .config
@@ -1136,6 +1151,17 @@ jobs:
           # 再冻一次：target 阶段顺带编出的 host 包（python3 等）只有这时才有戳
           bash "$GITHUB_WORKSPACE/.github/scripts/openwrt-cache.sh" freeze "$CACHE_ROOT" || true
 
+      - name: ccache stats
+        if: always() && env.USE_CCACHE == 'true'
+        continue-on-error: true
+        run: |
+          cd "$BUILD_ROOT/openwrt"
+          CCACHE_BIN="$PWD/staging_dir/host/bin/ccache"
+          [ -x "$CCACHE_BIN" ] || CCACHE_BIN="$(command -v ccache || true)"
+          if [ -n "$CCACHE_BIN" ]; then
+            CCACHE_DIR="$PWD/.ccache" "$CCACHE_BIN" -s 2>&1 | tee -a "$GITHUB_WORKSPACE/build-logs/build.log" || true
+          fi
+
       # 独立成步、条件写 failure()：只在 if 里写 `steps.x.outcome == 'failure'` 会被
       # 隐式加上 success()，编译一失败本步直接 skipped —— 日志、注解、Summary 全丢。
       - name: Report build failure
@@ -1362,6 +1388,7 @@ jobs:
             ${{ env.FIRMWARE }}/*.manifest
             ${{ env.FIRMWARE }}/*.json
             ${{ env.FIRMWARE }}/*.config
+            ${{ env.FIRMWARE }}/sha256sums
 
       - name: Delete workflow runs
         if: steps.compile.outputs.status == 'success'
