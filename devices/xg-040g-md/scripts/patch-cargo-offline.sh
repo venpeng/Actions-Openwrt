@@ -38,8 +38,7 @@ PAT='^[[:space:]]*[^#[:space:]].*(--frozen|--offline)'
 # 只看构建脚本本身：build_dir / staging_dir 里是解压出来的副本，改了没用
 # include/ 是新构建系统放 rust-package.mk 的地方（--offline 就在这里）
 DIRS="include package feeds"
-LIST=$(grep -rlE -- "$PAT" \
-         --include=Makefile --include='*.mk' \
+LIST=$(grep -rlE --include=Makefile --include='*.mk' -e "$PAT" \
          $DIRS 2>/dev/null \
        | grep -v -e '/build_dir/' -e '/staging_dir/' || true)
 
@@ -71,8 +70,7 @@ done <<< "$LIST"
 echo "共处理 $CHANGED 个文件（--locked 保留，仅去掉禁止联网的部分）"
 
 # 复核：还有没有漏网的（比如参数被拼在变量里、跨行续行）
-LEFT=$(grep -rlE -- "$PAT" \
-         --include=Makefile --include='*.mk' \
+LEFT=$(grep -rlE --include=Makefile --include='*.mk' -e "$PAT" \
          $DIRS 2>/dev/null \
        | grep -v -e '/build_dir/' -e '/staging_dir/' || true)
 if [ -n "$LEFT" ]; then
@@ -83,7 +81,7 @@ fi
 # 新构建系统专项复核：include/rust-package.mk 去掉 --offline 后，
 # 所有没有 vendor 的 Rust 包（airoha-pon-daemons 等）才能在编译期联网拉 crate
 if [ -f include/rust-package.mk ]; then
-  if grep -qE -- "$PAT" include/rust-package.mk; then
+  if grep -qE -e "$PAT" include/rust-package.mk; then
     echo "::warning::include/rust-package.mk 仍带 --offline，无 vendor 的 Rust 包会以 Error 101 失败"
   else
     echo "include/rust-package.mk: 已去掉 --offline（--locked 保留）"
