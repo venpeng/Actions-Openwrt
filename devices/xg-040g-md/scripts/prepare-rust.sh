@@ -276,17 +276,23 @@ if [ "${RUST_PIN_FEED:-0}" = "1" ]; then
 fi
 
 # ---------------------------------------------------------------
-# 4.5 把 staging_dir 里那三个 rust 入口无条件改指向刚验证过的 toolchain
-#   缓存命中时 host/bin/rustc 是上次构建留下的东西：可能是指向别的 toolchain
-#   的符号链接，也可能是自举出来的真二进制（sysroot = staging_dir/host，里面
-#   没有目标 std）。两种情况都会让 Rust 包报 E0463。Host/Install 只在 stamp
-#   失效时才重跑、不会自己修，所以这里直接改写，并把 .rust_installed 清掉让
-#   OpenWrt 也认这个新链接。
+# 4.5 Rust 入口：已有可用工具链就保留，缺失/悬空时才用 runner 补
+#   ⚠ 不能无条件 ln -sfn 覆盖（run 51951188223 的教训）：新布局 + config 开了
+#   CONFIG_RUST_TOOLCHAIN_PREBUILT=y 时，缓存里的 tools/rust 会留下真实 1.99.1
+#   rustc，与 staging_dir/host/lib/rustlib/src/rust 的 rust-src 同版本；内核
+#   编译 rust/core.o 必须用这一对。换成 runner 的 stable（1.100.1）会拿 1.100.1
+#   编 1.99.1 的 core 源码，报 "already stable feature / intrinsic safety mismatch"。
+#   旧布局/缓存里只有悬空或缺失入口时（run #457 的 Error 127），仍补 runner 链接。
 # ---------------------------------------------------------------
 HOSTBIN="$PWD/staging_dir/host/bin"
 mkdir -p "$HOSTBIN"
 for t in cargo rustc rustdoc; do
-  ln -sfn "$RUST_ROOT/bin/$t" "$HOSTBIN/$t"
+  if [ -x "$HOSTBIN/$t" ]; then
+    log "保留已有 Rust 入口: staging_dir/host/bin/$t → $("$HOSTBIN/$t" --version 2>/dev/null | head -1)"
+  else
+    ln -sfn "$RUST_ROOT/bin/$t" "$HOSTBIN/$t"
+    log "补齐 Rust 入口: staging_dir/host/bin/$t → $RUST_ROOT/bin/$t"
+  fi
 done
 
 # ⚠ 新布局的 include/rust-values.mk 在 CONFIG_USE_RUST_TOOLCHAIN 未设时把
@@ -295,15 +301,15 @@ done
 #   旧布局 rust-prebuilt.mk 的 Host/Install 恰好是往 $(STAGING_DIR)/host/bin 放软链接，
 #   新布局不再注入那个文件，缓存命中时 tools/install 又被跳过，这条路径就空了：
 #   make 展开 $(CARGO) 后执行不存在的命令 → Error 127（run #457 / airoha-ponctl）。
-#   这里对所有 staging_dir/target-* 都补一份，覆盖两种 CARGO 定义。
+#   这里对所有 staging_dir/target-* 都补一份，覆盖两种 CARGO 定义；同样只补缺失/悬空。
 for d in "$PWD"/staging_dir/target-*; do
   [ -d "$d" ] || continue
   TB="$d/host/bin"
   mkdir -p "$TB"
   for t in cargo rustc rustdoc; do
-    ln -sfn "$RUST_ROOT/bin/$t" "$TB/$t"
+    [ -x "$TB/$t" ] || ln -sfn "$RUST_ROOT/bin/$t" "$TB/$t"
   done
-  log "已补齐: ${TB#$PWD/}/{cargo,rustc,rustdoc} → $RUST_ROOT/bin/"
+  log "已补齐: ${TB#$PWD/}/{cargo,rustc,rustdoc}（已有可用的保留）"
 done
 
 # 旧布局：戳不清掉，Host/Install 不重跑，链接就还是缓存里那个（指向上一个 toolchain）。
@@ -321,16 +327,31 @@ log "其 sysroot: ${SYSROOT:-未知}"
 
 # 冒烟：--emit=metadata 不链接，2 秒就能证伪 —— 缺 std 在这儿暴露，
 # 而不是等 45 分钟后在 airoha-ponctl 里报 E0463
+# ⚠ 新布局 USE_RUST_TOOLCHAIN=y 时目标 std 由 libstd-rust 装到
+#   staging_dir/target-*/usr/lib/rust/<id>，编译 Rust 包时 RUSTFLAGS 通过
+#   --sysroot 指过去。保留缓存里的真实 1.99.1 rustc 时它自身 sysroot 只有
+#   host std，冒烟必须带同一个 --sysroot，否则误报「没有 std」。
 if printf 'pub fn ci_probe() {}\n' > "$REPORT_DIR/stdprobe.rs" 2>/dev/null; then
+  TGT_SYSROOT=""
+  for x in "$PWD"/staging_dir/target-*/usr/lib/rust/*; do
+    [ -d "$x/lib/rustlib" ] && TGT_SYSROOT="$x"
+  done
   SMOKE_OK=0
   for t in $RUST_TARGETS; do
-    [ -d "$RUST_ROOT/lib/rustlib/$t/lib" ] || continue
-    if "$EFF" --target "$t" --crate-type lib --emit=metadata \
+    SMOKE_EXTRA=""
+    if [ -d "$SYSROOT/lib/rustlib/$t/lib" ]; then
+      :                                   # 当前 rustc 自带该 target std
+    elif [ -n "$TGT_SYSROOT" ] && [ -d "$TGT_SYSROOT/lib/rustlib/$t/lib" ]; then
+      SMOKE_EXTRA="--sysroot=$TGT_SYSROOT"  # 新布局：libstd-rust 的 target sysroot
+    else
+      continue
+    fi
+    if "$EFF" $SMOKE_EXTRA --target "$t" --crate-type lib --emit=metadata \
          -o "$REPORT_DIR/stdprobe.rmeta" "$REPORT_DIR/stdprobe.rs" >>"$REPORT" 2>&1; then
-      log "✅ std 冒烟通过：$t 可编译"
+      log "✅ std 冒烟通过：$t 可编译${SMOKE_EXTRA:+（sysroot=$TGT_SYSROOT）}"
       [ "$t" = "$RUST_TARGET" ] && SMOKE_OK=1
     elif [ "$t" = "$RUST_TARGET" ]; then
-      bail "Rust: 主 target $t 冒烟失败（$SYSROOT 里没有可用的 std），退回源码自举"
+      bail "Rust: 主 target $t 冒烟失败（${SMOKE_EXTRA:-$SYSROOT} 里没有可用的 std），退回源码自举"
     else
       warn "Rust: 兜底 target $t 冒烟失败（不影响主 target）"
     fi
@@ -349,12 +370,14 @@ if [ "$RUST_NEW_LAYOUT" = "1" ]; then
 else
   FEED_RUST_VER=$(sed -n 's/^PKG_VERSION:=//p' "$RUST_FEED/Makefile" 2>/dev/null | head -1 | tr -d ' \r')
 fi
+# 实际使用以 EFF 为准（可能保留的是缓存里 tools/rust 的真实工具链，不是 runner）
+ACTUAL_RUST_VER=$("$EFF" --version 2>/dev/null | awk '{print $2}')
 RUNNER_RUST_VER=$("$RUST_ROOT/bin/rustc" --version 2>/dev/null | awk '{print $2}')
-log "rustc 版本：树期望 ${FEED_RUST_VER:-未知} ｜ 实际使用 ${RUNNER_RUST_VER:-未知}"
-if [ -n "${FEED_RUST_VER:-}" ] && [ -n "${RUNNER_RUST_VER:-}" ] \
-   && [ "$FEED_RUST_VER" != "$RUNNER_RUST_VER" ]; then
-  log "  两者不同属正常（这就是省下 30~60 分钟的原因）；若 rust 包编译报版本相关错误，"
-  log "  把 workflow 的 RUST_PIN_FEED 设为 1，会按 feed 的版本另装一个 toolchain。"
+log "rustc 版本：树期望 ${FEED_RUST_VER:-未知} ｜ 实际使用 ${ACTUAL_RUST_VER:-未知} ｜ runner 提供 ${RUNNER_RUST_VER:-未知}"
+if [ -n "${FEED_RUST_VER:-}" ] && [ -n "${ACTUAL_RUST_VER:-}" ] \
+   && [ "$FEED_RUST_VER" != "$ACTUAL_RUST_VER" ]; then
+  log "  树期望与实跑版本不同；若 rust 包（或内核 rust）编译报版本相关错误，"
+  log "  说明缓存里没有 tools/rust 的真工具链、退回了 runner stable（可设 RUST_PIN_FEED=1 另装 feed 版本）。"
 fi
 
 # ---------------------------------------------------------------

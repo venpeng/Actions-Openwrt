@@ -53,7 +53,12 @@ echo "Rust sysroot: $ROOT"
 echo "rustc: $("$ROOT/bin/rustc" --version 2>&1 | head -1)"
 
 # ---------------------------------------------------------------
-# 2. 两套可能路径都补齐（ln -sfn 会覆盖缓存里的悬空链接）
+# 2. 两套可能路径：缺了才补，已有的可用入口不要覆盖
+#    ⚠ 缓存命中时 staging_dir/host 里常有 tools/rust 装好的真实 1.99.1 工具链
+#    （与 staging_dir/host/lib/rustlib/src/rust 的 rust-src 同版本）。无条件
+#    ln -sfn 换成 runner 的 stable（1.100.1）会让内核 rust/core.o 编 rust-src
+#    时报 "already stable feature / intrinsic safety mismatch"（run 51951188223）。
+#    所以只在目标缺失或悬空链接（! -x）时才用 runner 兜底补上。
 # ---------------------------------------------------------------
 DIRS="$PWD/staging_dir/host/bin"
 for d in "$PWD"/staging_dir/target-*; do
@@ -63,11 +68,20 @@ done
 for d in $DIRS; do
   mkdir -p "$d"
   for t in cargo rustc rustdoc; do
+    if [ -x "$d/$t" ]; then
+      continue                      # 已有可用入口（真实工具链或有效链接），保留
+    fi
     [ -x "$ROOT/bin/$t" ] && ln -sfn "$ROOT/bin/$t" "$d/$t"
   done
   printf '  %s: ' "${d#$PWD/}"
   for t in cargo rustc rustdoc; do
-    printf '%s→%s ' "$t" "$(readlink "$d/$t" 2>/dev/null || echo 缺失)"
+    if [ -L "$d/$t" ]; then
+      printf '%s→%s ' "$t" "$(readlink "$d/$t" 2>/dev/null || echo 缺失)"
+    elif [ -x "$d/$t" ]; then
+      printf '%s(已有) ' "$t"
+    else
+      printf '%s(缺失) ' "$t"
+    fi
   done
   printf '\n'
 done
@@ -110,10 +124,12 @@ echo "✅ Rust 入口复核通过：\$(CARGO) 两种可能路径均已覆盖，�
 
 # 顺带把结论写进报告，随 build-logs artifact 上传
 if [ -n "${GITHUB_WORKSPACE:-}" ] && [ -d "$GITHUB_WORKSPACE/build-logs" ]; then
+  ACT_RUSTC="$PWD/staging_dir/host/bin/rustc"
   {
     echo "===== Rust 入口复核（编译前）====="
-    echo "sysroot: $ROOT"
-    echo "rustc: $("$ROOT/bin/rustc" --version 2>&1 | head -1)"
+    echo "runner sysroot: $ROOT"
+    echo "实际使用 rustc: $("$ACT_RUSTC" --version 2>&1 | head -1)"
+    echo "实际 rustc sysroot: $("$ACT_RUSTC" --print sysroot 2>&1 | head -1)"
     echo "目录: $DIRS"
   } >> "$GITHUB_WORKSPACE/build-logs/rust-toolchain.txt" 2>/dev/null || true
 fi
