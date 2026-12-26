@@ -215,13 +215,18 @@ jobs:
         if: steps.tc_cache.outputs.cache-hit != 'true'
         run: |
           cd openwrt
-          make tools/download toolchain/download -j8 \
-            || make tools/download toolchain/download -j1 V=s \
+          LOGDIR="$GITHUB_WORKSPACE/build-logs"
+          mkdir -p "$LOGDIR"
+          : > "$LOGDIR/build.log"
+          make tools/download toolchain/download -j8 2>&1 | tee -a "$LOGDIR/build.log" \
+            || make tools/download toolchain/download -j1 V=s 2>&1 | tee -a "$LOGDIR/build.log" \
             || { echo "::error::tools/toolchain 源码下载失败"; exit 1; }
-          make tools/install -j"$(nproc)" || make tools/install -j1 V=s || {
-            echo "::error::tools 编译失败"; exit 1; }
-          make toolchain/install -j"$(nproc)" || make toolchain/install -j1 V=s || {
-            echo "::error::toolchain 编译失败"; exit 1; }
+          make tools/install -j"$(nproc)" 2>&1 | tee -a "$LOGDIR/build.log" \
+            || make tools/install -j1 V=s 2>&1 | tee -a "$LOGDIR/build.log" \
+            || { echo "::error::tools 编译失败"; exit 1; }
+          make toolchain/install -j"$(nproc)" 2>&1 | tee -a "$LOGDIR/build.log" \
+            || make toolchain/install -j1 V=s 2>&1 | tee -a "$LOGDIR/build.log" \
+            || { echo "::error::toolchain 编译失败"; exit 1; }
           echo "tools / toolchain 编译完成"
 
       - name: Freeze host stamps (before early save)
@@ -248,8 +253,18 @@ jobs:
         if: env.BUILD_SCOPE != 'toolchain-only'
         run: |
           cd openwrt
+          LOGDIR="$GITHUB_WORKSPACE/build-logs"
+          mkdir -p "$LOGDIR"
+          : > "$LOGDIR/build.log"
           echo -e "$(nproc) thread compile"
-          make -j$(nproc) || make -j1 || make -j1 V=s
+          set -o pipefail
+          if ! make -j$(nproc) 2>&1 | tee -a "$LOGDIR/build.log"; then
+            echo "::warning::并行编译失败，回退 make -j1（日志续写 build-logs/build.log）"
+            if ! make -j1 2>&1 | tee -a "$LOGDIR/build.log"; then
+              echo "::warning::make -j1 仍失败，回退 make -j1 V=s"
+              make -j1 V=s 2>&1 | tee -a "$LOGDIR/build.log"
+            fi
+          fi
           echo "status=success" >> $GITHUB_OUTPUT
           grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
           [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(cat DEVICE_NAME)" >> $GITHUB_ENV
@@ -357,6 +372,27 @@ jobs:
           delete_tags: true
         env:
           GITHUB_TOKEN: ${{ secrets.TOKEN }}
+
+      # 失败时在 run 页面首屏给出真实错误行 + build.log 末尾 40 行 + 摘要
+      # 放在 build job 末尾，编译 / 收集产物 / 发布任一环节失败都能捕获
+      # 独立成步、条件写 failure()：否则会被隐式加 success()，编译一失败本步直接 skipped
+      - name: Report build failure
+        if: failure()
+        continue-on-error: true
+        env:
+          DEVICE_NAME: ${{ env.DEVICE_NAME || 'acrh17-24.10' }}
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/report-build-failure.sh"
+
+      # 失败时带回日志：网页日志会截断，落成 artifact 才能 grep
+      - name: Upload build logs on failure
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@main
+        with:
+          name: build-logs-${{ env.DEVICE_NAME || 'acrh17-24.10' }}-${{ github.run_id }}
+          path: ${{ github.workspace }}/build-logs
+          if-no-files-found: ignore
+          retention-days: 14
 
   # 构建成功后按前缀轮换：只留本次工具链缓存 + 本周 dl
   cache-rollover:

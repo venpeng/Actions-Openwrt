@@ -329,7 +329,10 @@ jobs:
           set -o pipefail
           # 只编 host 侧：编完立刻存一份 early 缓存，之后即使 target 编挂，
           # 下一轮也不用再自举工具链（这是最贵的 40~70 分钟）。
-          make -j"$(nproc)" tools/install toolchain/install 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+          LOGDIR="$GITHUB_WORKSPACE/build-logs"
+          mkdir -p "$LOGDIR"
+          : > "$LOGDIR/build.log"
+          make -j"$(nproc)" tools/install toolchain/install 2>&1 | tee -a "$LOGDIR/build.log"
           echo "status=success" >> "$GITHUB_OUTPUT"
 
       - name: Freeze host stamps
@@ -357,9 +360,12 @@ jobs:
           cd "$CACHE_ROOT"
           set -o pipefail
           # 并行编译偶发竞态/瞬时 OOM：回退串行 -j1 V=s 重试一次（已编完的包不会重编）
-          if ! make -j"$(nproc)" 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"; then
-            echo "::warning::并行编译失败，回退 make -j1 V=s 重试（日志续写 build.log）"
-            make -j1 V=s 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+          LOGDIR="$GITHUB_WORKSPACE/build-logs"
+          mkdir -p "$LOGDIR"
+          : > "$LOGDIR/build.log"
+          if ! make -j"$(nproc)" 2>&1 | tee -a "$LOGDIR/build.log"; then
+            echo "::warning::并行编译失败，回退 make -j1 V=s 重试（日志续写 build-logs/build.log）"
+            make -j1 V=s 2>&1 | tee -a "$LOGDIR/build.log"
           fi
           echo "status=success" >> "$GITHUB_OUTPUT"
 
@@ -367,10 +373,11 @@ jobs:
         if: always() && env.USE_CCACHE == 'true'
         run: |
           cd "$CACHE_ROOT"
+          mkdir -p "$GITHUB_WORKSPACE/build-logs"
           CCACHE_BIN="$PWD/staging_dir/host/bin/ccache"
           [ -x "$CCACHE_BIN" ] || CCACHE_BIN="$(command -v ccache || true)"
           if [ -n "$CCACHE_BIN" ]; then
-            CCACHE_DIR="$PWD/.ccache" "$CCACHE_BIN" -s 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log" || true
+            CCACHE_DIR="$PWD/.ccache" "$CCACHE_BIN" -s 2>&1 | tee -a "$GITHUB_WORKSPACE/build-logs/ccache-stats.txt" || true
           fi
 
       # ---------------------------------------------------------------
@@ -468,13 +475,26 @@ jobs:
           files: ${{ github.workspace }}/firmware/*
           fail_on_unmatched_files: false
 
-      - name: Upload build log on failure
+      # 独立成步、条件写 failure()：只在 if 里写 `steps.x.outcome == 'failure'` 会被
+      # 隐式加上 success()，编译一失败本步直接 skipped —— 日志、注解、Summary 全丢。
+      - name: Report build failure
+        if: failure()
+        continue-on-error: true
+        env:
+          DEVICE_NAME: ${{ env.DEVICE_NAME }}
+          BUILD_ROOT: ${{ env.BUILD_ROOT }}
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/report-build-failure.sh"
+
+      # 失败时带回日志：网页日志会截断，落成 artifact 才能 grep
+      - name: Upload build logs on failure
         if: failure()
         uses: actions/upload-artifact@v5
+        continue-on-error: true
         with:
-          name: build-log-${{ github.run_number }}
-          path: ${{ github.workspace }}/build.log
+          name: build-logs-${{ env.DEVICE_NAME }}-${{ github.run_id }}
+          path: ${{ github.workspace }}/build-logs
           if-no-files-found: ignore
+          retention-days: 14
 
   # ---------------------------------------------------------------
   # 只留当前这一代：key 里的提交号一变就产生新条目，旧条目白占 10GB 配额

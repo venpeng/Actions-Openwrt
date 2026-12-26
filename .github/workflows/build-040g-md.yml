@@ -1179,10 +1179,11 @@ jobs:
         continue-on-error: true
         run: |
           cd "$BUILD_ROOT/openwrt"
+          mkdir -p "$GITHUB_WORKSPACE/build-logs"
           CCACHE_BIN="$PWD/staging_dir/host/bin/ccache"
           [ -x "$CCACHE_BIN" ] || CCACHE_BIN="$(command -v ccache || true)"
           if [ -n "$CCACHE_BIN" ]; then
-            CCACHE_DIR="$PWD/.ccache" "$CCACHE_BIN" -s 2>&1 | tee -a "$GITHUB_WORKSPACE/build-logs/build.log" || true
+            CCACHE_DIR="$PWD/.ccache" "$CCACHE_BIN" -s 2>&1 | tee -a "$GITHUB_WORKSPACE/build-logs/ccache-stats.txt" || true
           fi
 
       # 独立成步、条件写 failure()：只在 if 里写 `steps.x.outcome == 'failure'` 会被

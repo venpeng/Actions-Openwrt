@@ -350,10 +350,15 @@ jobs:
           || steps.tc-prepare.outputs.toolchain_ok != 'true'
         run: |
           cd "$BUILD_ROOT/openwrt"
-          make tools/install -j"$(nproc)" || make tools/install -j1 V=s || {
-            echo "::error::tools 编译失败"; exit 1; }
-          make toolchain/install -j"$(nproc)" || make toolchain/install -j1 V=s || {
-            echo "::error::toolchain 编译失败"; exit 1; }
+          LOGDIR="$GITHUB_WORKSPACE/build-logs"
+          mkdir -p "$LOGDIR"
+          : > "$LOGDIR/build.log"
+          make tools/install -j"$(nproc)" 2>&1 | tee -a "$LOGDIR/build.log" \
+            || make tools/install -j1 V=s 2>&1 | tee -a "$LOGDIR/build.log" \
+            || { echo "::error::tools 编译失败"; exit 1; }
+          make toolchain/install -j"$(nproc)" 2>&1 | tee -a "$LOGDIR/build.log" \
+            || make toolchain/install -j1 V=s 2>&1 | tee -a "$LOGDIR/build.log" \
+            || { echo "::error::toolchain 编译失败"; exit 1; }
 
           # 让后续 make 认账：tmp/.build 存在即视为环境已初始化。
           # ⚠ 不要造 tools/stamp-compile 这类同名文件 —— 那是 make 变量不是文件，
@@ -496,20 +501,8 @@ jobs:
 
           if [ "$OK" -ne 1 ]; then
             cp -f "$LOGDIR/build.log" "$LOGDIR/failure.log" 2>/dev/null || true
-            echo "::group::失败定位"
-            grep -nE '(^|[[:space:]])(ERROR:|error:|\*\*\* .*Error [0-9]+)|unable to select packages|no such package|Image too big' \
-              "$LOGDIR/build.log" | tail -30 || echo "(没匹配到 ERROR 行，看下面末尾)"
-            echo "---- 最后 40 行 ----"
-            tail -40 "$LOGDIR/build.log" || true
-            echo "::endgroup::"
-            # 注解直接显示在 run 页面首屏，不用下载 artifact
-            ERRS=$(grep -nE '(^|[[:space:]])(ERROR:|error:)' "$LOGDIR/build.log" | tail -4 | tr -d '\r' || true)
-            if [ -n "$ERRS" ]; then
-              while IFS= read -r l; do
-                [ -n "$l" ] || continue
-                echo "::error::$(printf '%s' "$l" | sed 's/%/%25/g' | cut -c1-300)"
-              done <<< "$ERRS"
-            fi
+            # 真实错误行 / 末尾 40 行 / 注解 / 子目录日志由后面的
+            # "Report build failure" 步骤统一写（.github/scripts/report-build-failure.sh）
             exit 1
           fi
 
@@ -608,15 +601,6 @@ jobs:
           path: ${{ env.FIRMWARE_DIR }}
           if-no-files-found: error
 
-      - name: Upload build log
-        if: failure()
-        continue-on-error: true
-        uses: actions/upload-artifact@v6
-        with:
-          name: build-log-${{ steps.resolve.outputs.device_name }}-${{ github.run_id }}
-          path: build-logs/
-          if-no-files-found: warn
-
       - name: Publish release
         if: >-
           steps.collect.outputs.status == 'success'
@@ -631,6 +615,27 @@ jobs:
           body_path: ${{ env.FIRMWARE_DIR }}/build-info.txt
           files: ${{ env.FIRMWARE_DIR }}/*
           fail_on_unmatched_files: false
+
+      # 失败时在 run 页面首屏给出真实错误行 + build.log 末尾 40 行 + 摘要
+      # 放在 build job 末尾，编译 / 收集产物 / 发布任一环节失败都能捕获
+      - name: Report build failure
+        if: failure()
+        continue-on-error: true
+        env:
+          DEVICE_NAME: ${{ steps.resolve.outputs.device_name }}
+          BUILD_ROOT: ${{ env.BUILD_ROOT }}
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/report-build-failure.sh"
+
+      # 失败时带回日志：网页日志会截断，落成 artifact 才能 grep
+      - name: Upload build logs on failure
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: build-logs-${{ steps.resolve.outputs.device_name }}-${{ github.run_id }}
+          path: build-logs/
+          if-no-files-found: warn
+          retention-days: 14
 
   # ===============================================================
   # 缓存轮换：每个前缀只留当前这一代
