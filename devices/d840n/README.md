@@ -18,7 +18,7 @@
 | `scope` | `firmware`（默认） / `toolchain-only` | 后者只编译 tools + 工具链并保存缓存，不编固件；固件编译总超时时先跑它预热 |
 | `extra_plugins` | `true`（默认） / `false` | 是否编译 `config/extra-packages.config` 里的插件（27 项，含 `luci-app-prism` 代理——清单保留它时自动内置 mihomo + sing-box 内核，以及 `luci-app-zmesh` Mesh 控制端、`luci-app-zte-oc` 调频插件、`luci-app-zte-audit` 行为审计） |
 | `cache` | `enable`（默认） / `disable` | `disable` = 不读不写缓存，冷编译排障用 |
-| `ccache` | `false`（默认） / `true` | 打开后首次多编一个 ccache，之后 target 侧重编更快 |
+| `ccache` | `false`（默认） / `true` | 打开后首次多编一个 ccache，之后 target 侧重编更快；会自动开启 `CONFIG_DEVEL`（Kconfig 里 `CCACHE` 挂在 `DEVEL` 下），并设 `CCACHE_COMPILERCHECK=content` 防止工具链时间戳变化导致缓存失效 |
 | `upload_release` | `true` / `false` | `false` 只上传 Artifact，不发 Release |
 
 产物：Artifact `ZWRT_skyworth_sk-d840n_<日期>`（含 `config-zwrt-skyworth_sk-d840n-<日期>.config`

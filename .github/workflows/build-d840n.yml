@@ -266,9 +266,13 @@ jobs:
         run: |
           cd "$CACHE_ROOT"
           # ccache 是 opt-in：只有选 true 才打开
+          # ⚠ Kconfig 里 CCACHE 挂在 DEVEL 下（`bool "Use ccache" if DEVEL`）：
+          #   只追加 CONFIG_CCACHE=y 不写 CONFIG_DEVEL=y，make defconfig 会把它静默丢掉。
           if [ "$USE_CCACHE" = "true" ]; then
+            sed -i '/^# CONFIG_DEVEL is not set$/d; /^CONFIG_DEVEL=/d' .config
+            echo "CONFIG_DEVEL=y" >> .config
             echo "CONFIG_CCACHE=y" >> .config
-            echo "ccache: on（上限 2G）"
+            echo "ccache: on（CONFIG_DEVEL + CONFIG_CCACHE，上限 2G）"
           else
             sed -i '/^CONFIG_CCACHE=/d' .config
             echo "ccache: off"
@@ -280,15 +284,19 @@ jobs:
           grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET)=' .config | sed 's/^/  /'
           grep -cE '^CONFIG_PACKAGE_.*=y' .config | sed 's/^/  包(-y): /'
 
-      - name: Prepare ccache dir
+      - name: Prepare ccache env
         if: env.USE_CCACHE == 'true'
         run: |
           cd "$CACHE_ROOT"
           mkdir -p .ccache
-          export CCACHE_DIR="$CACHE_ROOT/.ccache"
-          # ccache 的 host 工具要等 tools 编完才有，这里只设定上限
-          echo "CCACHE_DIR=$CCACHE_DIR" >> "$GITHUB_ENV"
-          echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
+          {
+            echo "CCACHE_DIR=$CACHE_ROOT/.ccache"
+            echo "CCACHE_MAXSIZE=2G"
+            # 工具链重建后 gcc 时间戳会变：按 mtime 校验会让整批缓存失效，按内容哈希
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_SLOPPINESS=file_macro,locale,time_macros"
+          } >> "$GITHUB_ENV"
+          echo "ccache env: 上限 2G / compilercheck=content / sloppiness=file_macro,locale,time_macros"
 
       # ---------------------------------------------------------------
       # 下载（dl 缓存按周统一 key）
@@ -348,8 +356,22 @@ jobs:
         run: |
           cd "$CACHE_ROOT"
           set -o pipefail
-          make -j"$(nproc)" 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+          # 并行编译偶发竞态/瞬时 OOM：回退串行 -j1 V=s 重试一次（已编完的包不会重编）
+          if ! make -j"$(nproc)" 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"; then
+            echo "::warning::并行编译失败，回退 make -j1 V=s 重试（日志续写 build.log）"
+            make -j1 V=s 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+          fi
           echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: ccache stats
+        if: always() && env.USE_CCACHE == 'true'
+        run: |
+          cd "$CACHE_ROOT"
+          CCACHE_BIN="$PWD/staging_dir/host/bin/ccache"
+          [ -x "$CCACHE_BIN" ] || CCACHE_BIN="$(command -v ccache || true)"
+          if [ -n "$CCACHE_BIN" ]; then
+            CCACHE_DIR="$PWD/.ccache" "$CCACHE_BIN" -s 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log" || true
+          fi
 
       # ---------------------------------------------------------------
       # 缓存回写
@@ -393,7 +415,8 @@ jobs:
           SRC="bin/targets/${BOARD}/${SUBTARGET}"
           [ -d "$SRC" ] || { echo "::error::找不到产物目录 $SRC"; exit 1; }
           find "$SRC" -maxdepth 1 -type f \( -name '*.bin' -o -name '*.itb' -o -name '*.ubi' \
-            -o -name '*.tar' -o -name '*.manifest' -o -name 'profiles.json' -o -name 'config.buildinfo' \) \
+            -o -name '*.tar' -o -name '*.manifest' -o -name 'profiles.json' -o -name 'config.buildinfo' \
+            -o -name 'sha256sums' \) \
             -exec cp -f {} "$OUT"/ \;
           rm -rf "$SRC/packages"
 
