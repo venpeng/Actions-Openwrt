@@ -11,11 +11,11 @@
 | 项目 | 值 |
 |---|---|
 | 源码（固定） | [`crysister/rtl9617c-immortalwrt`](https://github.com/crysister/rtl9617c-immortalwrt) `master` |
-| 固定 profile | `youhua_pt1500_h01_2p5g`（`rtl9617c/generic`，PT1500-H01） |
+| 固定 profile | `youhua_pt1500_h01_2p5g`（`taurus/generic`，PT1500-H01；上游 2026-12-22 把 target `rtl9617c` 改名 `taurus`） |
 | 产物 | `*-squashfs-sysupgrade.itb`（FIT ABI + squashfs + UBI，`root=/dev/fit0`）；Artifact / Release 同时附带 `config-rtl9617c-youhua_pt1500_h01_2p5g-<日期>.config`（本次实际生效的完整 `.config`）；`reuse` 工具链缓存后约 1 小时 |
 
 H01 的默认 `DEVICE_PACKAGES`（`omcproxy`、`rtl9617c-pon-control`、`rtl9617c-pe-offload`）由上游
-`target/linux/rtl9617c/image/Makefile` 通过 `PER_DEVICE_ROOTFS=y` 自动并入，配置里不重复列出。
+`target/linux/taurus/image/Makefile` 通过 `PER_DEVICE_ROOTFS=y` 自动并入，配置里不重复列出。
 
 ## Workflows
 
