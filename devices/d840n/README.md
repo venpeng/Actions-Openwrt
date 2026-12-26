@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | `source_branch` | `next`（默认） / `master` 等 | 上游源码分支（`next` 为 v4.0 开发线，`master` 为稳定线） |
 | `scope` | `firmware`（默认） / `toolchain-only` | 后者只编译 tools + 工具链并保存缓存，不编固件；固件编译总超时时先跑它预热 |
-| `extra_plugins` | `true`（默认） / `false` | 是否编译 `config/extra-packages.config` 里的插件（22 项，含 `luci-app-prism` 代理——清单保留它时自动内置 mihomo + sing-box 内核，以及 `luci-app-zte-oc` 调频插件、`luci-app-zte-audit` 行为审计） |
+| `extra_plugins` | `true`（默认） / `false` | 是否编译 `config/extra-packages.config` 里的插件（27 项，含 `luci-app-prism` 代理——清单保留它时自动内置 mihomo + sing-box 内核，以及 `luci-app-zmesh` Mesh 控制端、`luci-app-zte-oc` 调频插件、`luci-app-zte-audit` 行为审计） |
 | `cache` | `enable`（默认） / `disable` | `disable` = 不读不写缓存，冷编译排障用 |
 | `ccache` | `false`（默认） / `true` | 打开后首次多编一个 ccache，之后 target 侧重编更快 |
 | `upload_release` | `true` / `false` | `false` 只上传 Artifact，不发 Release |
@@ -53,11 +53,11 @@ zstd 后不到 10 KB。
 
 ```
 config/zte.config            基础配置（已剥离机型/profile/插件符号）
-config/extra-packages.config 额外插件清单（21 项，按 附加插件选择.txt）
+config/extra-packages.config 额外插件清单（27 项，按 附加插件选择.txt）
 scripts/gen-config.sh        基础配置 + 机型 -> openwrt/.config
 scripts/diy-part1.sh         feeds 更新前钩子（换源 / 追加 feed 等）
 scripts/diy-part2.sh         额外插件（含 prism 代理与 Prism 内核）+ 其它默认值定制（defconfig 前写入 .config）
-scripts/verify-config.sh     defconfig 后校验：目标/机型/内核/语言/插件/代理（prism）/Prism 内核/主题
+scripts/verify-config.sh     defconfig 后校验：目标/机型/内核/语言/插件/代理（prism）/Prism 内核/调频/审计/Mesh（zmesh）/主题
 （缓存助手统一为仓库根 `.github/scripts/openwrt-cache.sh`，本目录不再维护 cache.sh）
 .github/workflows/build-d840n.yml（仓库根）     主流程
 .github/workflows/cache-keepalive.yml（仓库根）     缓存保活（每 3 天）
@@ -79,7 +79,7 @@ scripts/verify-config.sh     defconfig 后校验：目标/机型/内核/语言/�
    删掉清单里该行则不编 prism 也不装内核；`luci-app-homeproxy` / `sing-box` 始终置 n
    （homeproxy 与 ZWRT 不兼容，开启会断网）；`extra_plugins=false` 时整份清单（含 prism 与内核）一并关闭；
    其它默认值定制（LAN IP、主机名、SSID 等）也写在这里
-4. **`verify-config.sh`**：`defconfig` 后校验目标 / 机型 / 内核 / 语言 / 额外插件 / 代理（prism）/ Prism 内核 / 主题
+4. **`verify-config.sh`**：`defconfig` 后校验目标 / 机型 / 内核 / 语言 / 额外插件 / 代理（prism）/ Prism 内核 / 调频与审计 / Mesh（zmesh 及其依赖）/ 主题
 
 > **内核从哪来**：workflow 的 `Fetch Prism cores` 步骤（`extra_plugins=true` 且清单包含 `luci-app-prism` 时执行）调用
 > `.github/scripts/fetch-prism-cores.sh`，从 prism 在线安装所用的同一批 NPU 版 Release
