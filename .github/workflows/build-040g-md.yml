@@ -317,16 +317,27 @@ jobs:
           dos2unix "$S" 2>/dev/null || true
           sh "$S" "$BUILD_ROOT/openwrt"
 
-      # 摘掉 cargo 的 --frozen/--offline：dl/cargo 缓存只增不减，
-      # 上游加新依赖时缓存里没有，不留联网补救会直接编挂。--locked 保留。
+      # 摘掉 cargo 的 --frozen/--offline（含新构建系统 include/rust-package.mk）：
+      # 新 rust-package.mk 默认 --offline 且把 CARGO_HOME 从 dl/cargo 改成
+      # staging_dir/hostpkg/cargo，没带 vendor 的包（airoha-pon-daemons 0.3.0
+      # 依赖 aes/cmac）会直接 Error 101。--locked 保留。顺手把旧缓存 dl/cargo
+      # 里的 crate 预置到新 CARGO_HOME（能少联网下载，离线也能过）。
       - name: Relax cargo offline flags
         continue-on-error: true
         run: |
           cd "$BUILD_ROOT/openwrt"
           S="$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/patch-cargo-offline.sh"
-          [ -f "$S" ] || { echo "::warning::缺 $S，跳过"; exit 0; }
-          dos2unix "$S" 2>/dev/null || true
-          bash "$S" "$BUILD_ROOT/openwrt"
+          if [ -f "$S" ]; then
+            dos2unix "$S" 2>/dev/null || true
+            bash "$S" "$BUILD_ROOT/openwrt"
+          else
+            echo "::warning::缺 $S，跳过"
+          fi
+          if [ -d dl/cargo ]; then
+            mkdir -p staging_dir/hostpkg/cargo
+            cp -an dl/cargo/. staging_dir/hostpkg/cargo/ 2>/dev/null || true
+            echo "已从 dl/cargo 预置 staging_dir/hostpkg/cargo: $(du -sh staging_dir/hostpkg/cargo 2>/dev/null | cut -f1)"
+          fi
 
 
       - name: Load custom configuration
@@ -729,6 +740,17 @@ jobs:
             echo "Rust 工具链校验通过: USE_RUST_TOOLCHAIN=y（tools/rust）"
           else
             echo "::warning::CONFIG_USE_RUST_TOOLCHAIN 未选中（机型 config 缺 CONFIG_RUST_TOOLCHAIN_PREBUILT=y？）—— Rust 包依赖会指向已删除的 rust/host"
+          fi
+
+          # 新 include/rust-package.mk 默认给 cargo 加 --offline，但 pon_userspace
+          # 的 Rust 包没有 vendor tarball（airoha-pon-daemons 0.3.0 依赖 aes/cmac）。
+          # Relax cargo offline flags 步骤应已摘掉；还留着就会编译 2 小时后 Error 101，
+          # 这里提前拦下。
+          if [ -f include/rust-package.mk ] && \
+             grep -qE '^[[:space:]]*[^#[:space:]].*--offline' include/rust-package.mk; then
+            echo "::error::include/rust-package.mk 仍带 --offline，无 vendor 的 Rust 包（airoha-pon-daemons）会 Error 101"
+            echo "        检查 Relax cargo offline flags 步骤是否执行（scripts/patch-cargo-offline.sh）"
+            exit 1
           fi
 
           echo "CONFIG_TARGET_BOARD=$(grep '^CONFIG_TARGET_BOARD=' .config | cut -d'"' -f2)"
