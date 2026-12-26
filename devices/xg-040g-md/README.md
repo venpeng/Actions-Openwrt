@@ -209,6 +209,8 @@ openssl speed -evp chacha20-poly1305
 | 缓存「命中」却仍然全量重编 | `prepare` 那步的三件事是否都做了；`Build host go/rust from source` 的 warning |
 | 缓存永远 miss | `source` / `branch` / `soc` / `prebuilt_host` 四项是否和预热时一致 |
 | `No rule to make target '.../feeds/packages/lang/rust/rust-package.mk'` | 上游 2026-12 把 Rust 工具链收进构建系统、删了 packages feed 的 `lang/rust`。修复在两处：`Patch Rust package Makefiles (tools/rust)` 步骤（把 airoha-ponctl / airoha-pon-daemons 的 include 改到 `$(INCLUDE_DIR)/rust-package.mk`、删老 `PKG_BUILD_DEPENDS:=rust/host`、依赖变量换 `$(RUST_PKG_DEPENDS)`）＋机型 config 的 `CONFIG_RUST_TOOLCHAIN_PREBUILT=y`（编入 `tools/rust`）。缺任一处都会回到这个错 |
+| 编译时报 `error: no matching package named 'aes' found` 或提示 `offline mode (via --offline)` | 新 `include/rust-package.mk` 默认给 cargo 加 `--offline`（要求包自带 vendor），并把 `CARGO_HOME` 从 `dl/cargo` 改成 `staging_dir/hostpkg/cargo`；没 vendor 的 Rust 包（`airoha-pon-daemons`）会以 Error 101 失败。`Relax cargo offline flags` 步骤（`scripts/patch-cargo-offline.sh`）负责摘掉 `include/` 等处的 `--frozen/--offline`（`--locked` 保留）并把 `dl/cargo` 预置到新 `CARGO_HOME`；`Validate configuration` 会提前拦截仍带 `--offline` 的情况 |
+| 编译时 `cargo: command not found` / `Error 127`（airoha-ponctl） | 新 Rust 布局下 `$(CARGO)` 可能指向 `staging_dir/host/bin` 或 `staging_dir/target-*/host/bin`；缓存命中时 `tools/install` 被跳过，入口可能缺失。`Compile the firmware` 开头的 `ensure-rust-links.sh` 会用 runner 的 rustup 补齐两处 `cargo/rustc/rustdoc` 软链接并硬校验；失败会立刻 `::error::` 退出而不是等几十分钟，结论也会写进 `build-logs/rust-toolchain.txt` |
 | `artifacts` 上传失败 | Artifact 存储配额（默认保留 90 天，几份固件就可能超） |
 | 某个包「明明选了却没进固件」 | 产物里的 `config-<机型>.config` —— 就是 `defconfig` 之后真正驱动编译的那份 `.config`，直接看该符号在不在、是 `=y` 还是 `not set`，不用翻日志 |
 | NPU 不绑定 | `dmesg \| grep -i npu`、`/lib/firmware/airoha/` 里的文件名和大小 |
