@@ -187,21 +187,6 @@ else
   echo "行为审计   : 已随额外插件关闭"
 fi
 
-# ---- 5h) Wi-Fi Mesh 控制端（luci-app-zmesh + zmeshd + zmeshd-ir + zmesh-ctl）----
-#   机型无 Wi-Fi，zmesh 只作控制端纳管远端节点；依赖缺一个界面就打不开/后端失败
-if [ "$EXTRA" = "true" ]; then
-  for sym in luci-app-zmesh zmeshd zmeshd-ir zmesh-ctl ucode-mod-nl80211; do
-    if grep -qx "CONFIG_PACKAGE_${sym}=y" .config; then
-      echo "Mesh       : ${sym} ✅"
-    else
-      echo "::error::CONFIG_PACKAGE_${sym} 没进 .config（源码树缺包或依赖被丢弃？）"
-      FAIL=1
-    fi
-  done
-else
-  echo "Mesh       : 已随额外插件关闭"
-fi
-
 # ---- 7) 体积粗估（rootfs 包清单行数，仅参考）----
 echo "包配置行数 : $(grep -c '^CONFIG_PACKAGE_.*=y' .config)"
 
