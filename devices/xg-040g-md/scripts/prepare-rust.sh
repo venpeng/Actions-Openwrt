@@ -49,7 +49,16 @@ log "===== Rust 预编译工具链 ====="
 # ---------------------------------------------------------------
 RUST_FEED="$PWD/feeds/packages/lang/rust"
 if [ ! -f "$RUST_FEED/Makefile" ]; then
+  if [ -f "$PWD/include/rust-package.mk" ]; then
+    # 2026-12 上游把 Rust 工具链收进构建系统（tools/rust + include/rust-package.mk），
+    # packages feed 删除 lang/rust（3a9f8b5d4）；目标 std 由 libstd-rust 包编译，
+    # 不在本脚本职责内（由 config 的 CONFIG_RUST_TOOLCHAIN_PREBUILT=y 驱动）。
+    log "Rust: 新构建系统（include/rust-package.mk + tools/rust），旧 feed lang/rust 已移除，本步骤跳过"
+    save_report
+    exit 0
+  fi
   warn "Rust: 树里没有 feeds/packages/lang/rust，跳过"
+  save_report
   exit 0
 fi
 

@@ -290,6 +290,20 @@ jobs:
           chmod +x "$GITHUB_WORKSPACE/$DIY_P1_SH"
           "$GITHUB_WORKSPACE/$DIY_P1_SH"
 
+      # 上游 2026-12 把 Rust 工具链从 packages feed 收进构建系统
+      # （tools/rust + include/rust-package.mk），immortalwrt/packages 12-23
+      # "Merge Official Source" 合入 rust/lang 删除（3a9f8b5d4）后，
+      # pon_userspace 的 Rust 包（airoha-ponctl / airoha-pon-daemons）仍按老路径
+      # include，make 解析时直接报 No rule to make target '.../lang/rust/rust-package.mk'。
+      # 本步把仍引用老路径的 Makefile 就地改成新写法（幂等，旧 feed 时不动）。
+      - name: Patch Rust package Makefiles (tools/rust)
+        run: |
+          cd "$BUILD_ROOT/openwrt"
+          S="$GITHUB_WORKSPACE/devices/xg-040g-md/scripts/patch-rust-toolchain.sh"
+          [ -f "$S" ] || { echo "::warning::缺 $S，跳过 Rust 构建系统适配"; exit 0; }
+          dos2unix "$S" 2>/dev/null || true
+          bash "$S" "$BUILD_ROOT/openwrt"
+
       # fitblk 在源码里是 HIDDEN 包（Kconfig 无 prompt），机型配置里写的
       # CONFIG_PACKAGE_fitblk=y 会被 defconfig 直接丢弃（符号整个消失）；
       # 但各机型 DEVICE_PACKAGES 都引用它，apk 组装镜像不会跳过缺包，
@@ -706,6 +720,15 @@ jobs:
               printf '    %s: %s 条\n' "$K_SINGLE" "$(grep -c "^[[:space:]]*config ${K_SINGLE}\$" tmp/.config-target.in 2>/dev/null || true)"
               exit 1
             fi
+          fi
+
+          # Rust 工具链（新构建系统）：上游 packages feed 已删 lang/rust（3a9f8b5d4），
+          # Rust 包（airoha-ponctl / airoha-pond）改走 tools/rust。必须由机型 config 的
+          # CONFIG_RUST_TOOLCHAIN_PREBUILT=y → defconfig 展开出 USE_RUST_TOOLCHAIN=y。
+          if grep -qx 'CONFIG_USE_RUST_TOOLCHAIN=y' .config; then
+            echo "Rust 工具链校验通过: USE_RUST_TOOLCHAIN=y（tools/rust）"
+          else
+            echo "::warning::CONFIG_USE_RUST_TOOLCHAIN 未选中（机型 config 缺 CONFIG_RUST_TOOLCHAIN_PREBUILT=y？）—— Rust 包依赖会指向已删除的 rust/host"
           fi
 
           echo "CONFIG_TARGET_BOARD=$(grep '^CONFIG_TARGET_BOARD=' .config | cut -d'"' -f2)"

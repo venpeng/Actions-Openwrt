@@ -31,7 +31,7 @@
 |---|---|---|
 | `branch` | 默认 `master` | 分支进缓存 key 前缀，预热与主流程必须一致 |
 | `scope` | `firmware` / `toolchain-only` | 后者只建工具链缓存，不出固件、不发 Release |
-| `prebuilt_host` | `true`（默认）/ `false` | `true` 用 runner 的 Go/Rust/LLVM，快 1.5~2.5 小时；`false` 全部从源码编，产物可复现 |
+| `prebuilt_host` | `true`（默认）/ `false` | `true` 用 runner 的 Go/LLVM（+ 构建系统预编译 Rust 工具链 `tools/rust`），快 1.5~2.5 小时；`false` Go 等从源码编，产物可复现 |
 | `ignore_cache` | `false` / `true` | 跳过缓存恢复强制重编（仍会存新一代） |
 | `ccache` | `false`（默认）/ `true` | 打开 ccache 对象缓存（首次多编一个 ccache，之后 target 侧重编更快）；设 `CCACHE_COMPILERCHECK=content`、`CCACHE_SLOPPINESS=file_macro,locale,time_macros`、上限 2G，编译后输出 `ccache -s` 命中统计。启用时 `.config` 直接追加 `CONFIG_CCACHE=y`（本流程 defconfig 之后不再重跑，不涉及 `CONFIG_DEVEL` 依赖） |
 | `upload_release` | `true`（默认）/ `false` | `false` 只留 Artifact |
@@ -208,6 +208,7 @@ openssl speed -evp chacha20-poly1305
 | `Failed to download` / 编译期报缺 crate | `make download` 三次都失败会直接 error 退出，去那段输出搜 `ERROR:` |
 | 缓存「命中」却仍然全量重编 | `prepare` 那步的三件事是否都做了；`Build host go/rust from source` 的 warning |
 | 缓存永远 miss | `source` / `branch` / `soc` / `prebuilt_host` 四项是否和预热时一致 |
+| `No rule to make target '.../feeds/packages/lang/rust/rust-package.mk'` | 上游 2026-12 把 Rust 工具链收进构建系统、删了 packages feed 的 `lang/rust`。修复在两处：`Patch Rust package Makefiles (tools/rust)` 步骤（把 airoha-ponctl / airoha-pon-daemons 的 include 改到 `$(INCLUDE_DIR)/rust-package.mk`、删老 `PKG_BUILD_DEPENDS:=rust/host`、依赖变量换 `$(RUST_PKG_DEPENDS)`）＋机型 config 的 `CONFIG_RUST_TOOLCHAIN_PREBUILT=y`（编入 `tools/rust`）。缺任一处都会回到这个错 |
 | `artifacts` 上传失败 | Artifact 存储配额（默认保留 90 天，几份固件就可能超） |
 | 某个包「明明选了却没进固件」 | 产物里的 `config-<机型>.config` —— 就是 `defconfig` 之后真正驱动编译的那份 `.config`，直接看该符号在不在、是 `=y` 还是 `not set`，不用翻日志 |
 | NPU 不绑定 | `dmesg \| grep -i npu`、`/lib/firmware/airoha/` 里的文件名和大小 |
