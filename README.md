@@ -97,8 +97,8 @@ Nokia XG-040G-MD 部分是迁入的定制层（原 `Actions-Ponwrt` 仓库），
 | `build-x60.yml` | `source`（padavanonly / yuzhii0718）、`branch`、`device`（X60 / X60-Pro）、`extra_plugins`、`scope`、`cache`、`upload_release` |
 | `build-acrh17-2410.yml` | `scope`（firmware / toolchain-only）、`extra_plugins`、`upload_release` |
 | `build-acrh17-2305.yml` | `scope`（firmware / toolchain-only）、`extra_plugins`、`upload_release` |
-| `build-f7005mv3.yml` | `scope`（firmware / toolchain-only）、`source_branch`（默认 next）、`extra_plugins`、`cache`、`ccache`、`upload_release` |
-| `build-d840n.yml` | `scope`（firmware / toolchain-only）、`source_branch`（默认 next）、`extra_plugins`、`cache`、`ccache`、`upload_release` |
+| `build-f7005mv3.yml` | `source`（venpeng / fxfall）、`scope`（firmware / toolchain-only）、`source_branch`（留空按 source：venpeng→next，fxfall→master）、`extra_plugins`、`cache`、`ccache`、`upload_release` |
+| `build-d840n.yml` | `source`（venpeng / fxfall）、`scope`（firmware / toolchain-only）、`source_branch`（留空按 source：venpeng→next，fxfall→master）、`extra_plugins`、`cache`、`ccache`、`upload_release` |
 | `build-pt1500-h01.yml` | `scope`（firmware / toolchain-only）、`branch`（默认 master）、`upload_release`、`reuse_toolchain`（源码固定 `crysister/rtl9617c-immortalwrt`，机型固定 `youhua_pt1500_h01_2p5g`，配置固定 `config/rtl9617c.config`） |
 | `build-040g-md.yml` | `branch`（默认 master）、`extra_plugins`、`scope`、`prebuilt_host`、`ignore_cache`、`upload_release`、加密加速开关（机型固定 `nokia_xg-040g-md-ubi` / `an7581`，无需选 source/soc/profile） |
 | `cache-clean.yml` | `mode`（list / rollover / prefix / all）、`prefix` |

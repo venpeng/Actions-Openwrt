@@ -2,18 +2,19 @@
 
 一条 GitHub Actions 流水线，编 **ZTE ZXHN F7005MV3**（`zte/zx279133`，内核 7.3）。
 
-- 源码：`https://github.com/fxfall/ZWRT`，默认分支 `next`（v4.0 开发线；`master` 为稳定线，可在 Run workflow 里切）
+- 源码：默认 `https://github.com/venpeng/ZWRT`（个人 fork，`next` 分支）；`source` 下拉可切官方 `https://github.com/fxfall/ZWRT`（`master` 分支，官方 next 已改名 master）
 - 机型：`zte_f7005mv3`（XG-PON ONU，NAND + UBI）
 - 代理：**prism（`luci-app-prism`，支持 NPU 直通）**；homeproxy / sing-box 已停用（与 ZWRT 不兼容，开启会断网）
 - 额外插件：见 `config/extra-packages.config`
 
 ## 怎么用
 
-`Actions` → `Build ZWRT (ZTE F7005MV3)` → `Run workflow`，六个输入：
+`Actions` → `Build ZWRT (ZTE F7005MV3)` → `Run workflow`，七个输入：
 
 | 输入 | 取值 | 说明 |
 | --- | --- | --- |
-| `source_branch` | `next`（默认） / `master` 等 | 上游源码分支（`next` 为 v4.0 开发线，`master` 为稳定线） |
+| `source` | `venpeng`（默认） / `fxfall` | 源码仓库：`venpeng` = 个人 fork（默认分支 `next`）；`fxfall` = 官方（默认分支 `master`，已无 next） |
+| `source_branch` | 留空（默认） / `next` / `master` / `nnp` 等 | 源码分支；留空按 `source` 自动：`venpeng`→`next`，`fxfall`→`master`；也可手填其它分支 |
 | `scope` | `firmware`（默认） / `toolchain-only` | 后者只编译 tools + 工具链并保存缓存，不编固件；固件编译总超时时先跑它预热 |
 | `extra_plugins` | `true`（默认） / `false` | 是否编译 `config/extra-packages.config` 里的插件（27 项，含 `luci-app-prism` 代理——清单保留它时自动内置 mihomo + sing-box 内核，以及 `luci-app-zmesh` Mesh 控制端、`luci-app-zte-oc` 调频插件、`luci-app-zte-audit` 行为审计） |
 | `cache` | `enable`（默认） / `disable` | `disable` = 不读不写缓存，冷编译排障用 |
@@ -95,9 +96,9 @@ scripts/verify-config.sh       defconfig 后校验：目标/机型/内核/语言
 
 - **换 ZTE 机型**：`config/zte.config` 重新 menuconfig 导出覆盖；workflow 里改
   `DEVICE`（如 `zte_g7615`），前缀里 SoC 不变，缓存继续复用。
-- **换分支**：Run workflow 里改 `source_branch`（默认 `next`，仓库默认分支；`master` 是稳定线）。
+- **换分支**：Run workflow 里改 `source_branch`（留空按 `source` 自动：`venpeng`→`next`，`fxfall`→`master`）。
   缓存 key 带分支名，切分支会换一套缓存 —— 第一次是冷编译。
-- **换源码**：改 workflow 的 `REPO_URL` / `REPO_BRANCH`；缓存前缀跟着 `<源站>-<分支>` 变，
+- **换源码**：Run workflow 里用 `source` 下拉切 `venpeng`（个人 fork）/ `fxfall`（官方）；要换别的仓库再改 workflow 的 `REPO_URL` / `REPO_BRANCH`。缓存前缀跟着 `<源站>-<分支>` 变，
   不会串味。
 - **加插件**：只改 `config/extra-packages.config`，一行一条；依赖也写上，
   这样 `extra_plugins=false` 时不会留下孤儿依赖包。不需要改 `diy-part2.sh`，

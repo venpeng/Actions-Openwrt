@@ -14,10 +14,18 @@ on:
   repository_dispatch:
   workflow_dispatch:
     inputs:
+      source:
+        description: '源码仓库：venpeng（个人 fork，默认 next 分支）/ fxfall（官方，默认 master 分支）'
+        required: true
+        default: venpeng
+        type: choice
+        options:
+          - venpeng
+          - fxfall
       source_branch:
-        description: '上游分支（默认 next —— 仓库默认分支、ZWRT v4.0 开发线；master 是稳定线）'
+        description: '源码分支（留空按 source 自动：venpeng → next，fxfall → master；也可手填 nnp 等其它分支）'
         required: false
-        default: 'next'
+        default: ''
         type: string
       extra_plugins:
         description: '编译额外插件（清单：devices/f7005mv3/config/extra-packages.config）'
@@ -63,10 +71,12 @@ on:
 env:
   SOURCE: zwrt
   CACHE_DEVICE: f7005mv3
-  REPO_URL: https://github.com/fxfall/ZWRT
-  # 原来写死 master，但仓库默认分支和 v4.0 开发线都是 next，
-  # 写死会让你 push 到 next 后 CI 仍拉旧 master（cache key 也带上分支名）。
-  REPO_BRANCH: ${{ inputs.source_branch || 'next' }}
+  # 源码仓库由 source 下拉决定：
+  #   venpeng → https://github.com/venpeng/ZWRT（个人 fork，保留 next 分支）
+  #   fxfall  → https://github.com/fxfall/ZWRT（官方，next 已改名 master）
+  # source_branch 留空时按 source 自动取默认分支；填了（如 nnp）则按填的来。
+  REPO_URL: ${{ inputs.source == 'fxfall' && 'https://github.com/fxfall/ZWRT' || 'https://github.com/venpeng/ZWRT' }}
+  REPO_BRANCH: ${{ inputs.source_branch || (inputs.source == 'fxfall' && 'master' || 'next') }}
   SOC: zx279133
   BOARD: zte
   SUBTARGET: zx279133
@@ -142,6 +152,12 @@ jobs:
       # ---------------------------------------------------------------
       - name: Clone source code
         run: |
+          echo "源码: ${REPO_URL} @ ${REPO_BRANCH}"
+          if ! git ls-remote --exit-code --heads "$REPO_URL" "$REPO_BRANCH" >/dev/null 2>&1; then
+            echo "::error::分支 ${REPO_BRANCH} 在 ${REPO_URL} 上不存在。可用分支："
+            git ls-remote --heads "$REPO_URL" | sed 's#.*refs/heads/#    #' | sort || true
+            exit 1
+          fi
           cd "$BUILD_ROOT"
           git clone "$REPO_URL" -b "$REPO_BRANCH" --single-branch --depth=1 openwrt
           ln -sfn "$BUILD_ROOT/openwrt" "$GITHUB_WORKSPACE/openwrt"
