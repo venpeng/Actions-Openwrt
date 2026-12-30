@@ -63,14 +63,16 @@
 
 ## 插件开关（`diy-part1.sh`）
 
-默认只开 `ADD_AIROHA_NPU` / `ADD_LUCI_APP`（本机用得上），其余开关都是 `false`。
+默认只开 `ADD_AIROHA_NPU` / `ADD_LUCI_APP` / `ADD_ZMESH` / `ADD_ZMESH_AGENT`（本机用得上），其余开关都是 `false`。
 `ADD_FTTR` 及 FTTR 子开关默认关闭 —— 040g-md 不支持 FTTR。
-开关须与 `config/an7581.config` 里的 `=y` 一一对应：
+开关须与 config 里的 `=y` 一一对应（`ADD_ZMESH*` 对应的包清单在 `config/extra-packages.config`，受 `extra_plugins` 开关统一控制）：
 
 | 开关 | 包 | 备注 |
 |---|---|---|
 | `ADD_AIROHA_NPU` | `luci-app-airoha-npu` | NPU 卸载 / CPU 频率 / Frame Engine / PPE 流表 |
 | `ADD_LUCI_APP` | `luci-app-natmode`、`luci-app-pon-status`、`luci-app-igmpproxy` | NAT 类型三选一、PON 光模块卡片、IGMP Proxy 组播代理 Web 界面 |
+| `ADD_ZMESH` | `zmesh`（`zmeshd-ir` / `zmeshd` / `zmesh-ctl`）、`luci-app-zmesh` | 跨厂商 Wi-Fi Mesh 控制端 + 802.11k/v/r 漫游；源 `xxxpush/xxmesh@main`，拷进 `package/custom` |
+| `ADD_ZMESH_AGENT` | `zmesh-agent` | 受控节点微代理（EasyMesh R2 + ZMesh-Ext v1，标准 OpenWrt 后端）；源 `xxxpush/xxmesh-agent@main` |
 | `ADD_FLUENT` | `luci-theme-fluent` | 与 `argon` / `bootstrap` 可共存 |
 | `ADD_PASSWALL` | `luci-app-passwall` + `xray-core` / `sing-box` | 新版 passwall 把内核做成按需安装，config 里另开了两个 feeds 现成的 |
 | `ADD_OPENCLASH` | `luci-app-openclash` | ⚠ 拖 Ruby 进构建，首次 +20~40 分钟 |
@@ -157,6 +159,13 @@ CONFIG_PACKAGE_luci-app-wol=n
 
 工作流的「额外插件复核」直接读这个文件，不再维护第二份包名列表；`defconfig` 静默剔除（源码 feeds 里
 没有该包）时只 warning 不阻断，看 `额外插件未进入 .config` 那行即可。
+
+当前清单里的 Mesh 项（受 `extra_plugins` 开关统一开/关，包由 `diy-part1.sh` 的
+`ADD_ZMESH` / `ADD_ZMESH_AGENT` 拉取）：
+
+- `luci-app-zmesh` + `zmeshd` + `zmeshd-ir` + `zmesh-ctl`：Mesh 控制端（本机无 Wi-Fi，只作控制端纳管远端节点）
+- `CONFIG_ZMESH_BUILD_FULL=y` / `CONFIG_ZMESH_ENABLE_DLOPEN=y`：协议模块全量内置 + 允许动态 `.so`
+- `zmesh-agent` + `CONFIG_ZMESH_AGENT_MOD_ZWRT=y`：受控节点微代理（标准 OpenWrt 后端；与 `zmeshd` 同机时自动互斥停用）
 
 ## NPU 固件
 

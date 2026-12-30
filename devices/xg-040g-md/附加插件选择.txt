@@ -13,8 +13,13 @@ LuCI ---> Applications ---> luci-app-wechatpush   #微信推送的插件
 
 LuCI ---> Applications ---> luci-app-wol   #WOL网络唤醒
 
+LuCI ---> Applications ---> luci-app-zmesh   #Wi-Fi Mesh控制端（zmeshd + zmeshd-ir + zmesh-ctl）
+
 ## 主题
 LuCI ---> Themes ---> luci-theme-argon   #argon主题
 
 ## 插件增强
 Network ---> IP Addresses and Names ---> ddns-scripts-cloudflare
+
+## Mesh
+Network ---> Wireless ---> zmesh-agent   #受控节点微代理（EasyMesh R2 + ZMesh-Ext v1）
