@@ -55,10 +55,11 @@ H01 的默认 `DEVICE_PACKAGES`（`omcproxy`、`rtl9617c-pon-control`、`rtl9617
 
 ## 默认值
 
-`diy-part2.sh` 只做两件事：
+`diy-part2.sh` 做三件事：
 
 - 首启 `/etc/config/system` 时区改为 `Asia/Shanghai`（`CST-8`）
-- 校验 `files/www/iptv.m3u8` 已随 `files/` 带入 rootfs（访问 `http://192.168.1.1/iptv.m3u8`）
+- 校验 `files/www/iptv.m3u8` 已随 `files/`（workflow 用 `cp -a` 合并进源码树自带的 `openwrt/files`）带入 rootfs（访问 `http://192.168.1.1/iptv.m3u8`）
+- 构建兼容补丁（幂等，与上游同步）：Rust 1.96.1 `Host/Compile` 的 `x.py dist` 补 `--set=llvm.download-ci-llvm=false`（避免下载已清理的 CI LLVM 产物 404）；`rtl9617c-wfo` 固件 CFLAGS 补 `-fno-jump-tables`（适配 clang≥19 的 Taroko PE ISA 校验）
 
 LAN 地址、主机名、主题（上游默认 argon）与固件版本信息保持上游默认。
 
@@ -84,7 +85,7 @@ devices/pt1500-h01/
 │   └── required-packages.txt                 # defconfig 后必选与禁装包清单
 ├── scripts/
 │   ├── diy-part1.sh                          # feeds update 前：conntrack 修正 + homeproxy 兼容克隆
-│   ├── diy-part2.sh                          # 配置加载后：时区 + IPTV 列表校验
+│   ├── diy-part2.sh                          # 配置加载后：时区 + IPTV 列表校验 + 构建兼容补丁
 │   └── build-env/action.yml                  # 宿主编译环境准备（Rust / clang / lld / 时区 / /workdir）
 ├── files/www/iptv.m3u8                       # 默认 IPTV 列表
 └── README.md

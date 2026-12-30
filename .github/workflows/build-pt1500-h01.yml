@@ -182,7 +182,13 @@ jobs:
           done < "${CFG_DIR}/release.config"
         fi
 
-        [ -e devices/pt1500-h01/files ] && mv devices/pt1500-h01/files openwrt/files
+        # files overlay：源码树自带 files/www/iptv.m3u8，openwrt/files 已存在，
+        # 直接 mv 会把目录套成 openwrt/files/files；改为合并拷贝，用本仓库的文件覆盖上游同名文件。
+        mkdir -p openwrt/files
+        if [ -e devices/pt1500-h01/files ]; then
+          cp -a devices/pt1500-h01/files/. openwrt/files/
+          echo "✅ files overlay 已合并到 openwrt/files"
+        fi
         chmod +x "$DIY_P2_SH"
         cd openwrt
         "$GITHUB_WORKSPACE/$DIY_P2_SH"
