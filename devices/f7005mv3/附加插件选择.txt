@@ -19,6 +19,8 @@ LuCI ---> Applications ---> luci-app-wechatpush   #微信推送的插件
 
 LuCI ---> Applications ---> luci-app-wol   #WOL网络唤醒
 
+LuCI ---> Applications ---> luci-app-zmesh   #Wi-Fi Mesh控制端（zmeshd + zmeshd-ir + zmesh-ctl）
+
 LuCI ---> Applications ---> luci-app-zte-audit   #NPU L7行为审计
 
 LuCI ---> Applications ---> luci-app-zte-oc   #NPU/CCI/NPPT调频（默认关闭）
